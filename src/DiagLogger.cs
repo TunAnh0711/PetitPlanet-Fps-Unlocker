@@ -11,7 +11,7 @@ namespace PetitPlanetFpsUnlocker
     /// </summary>
     public static class DiagLogger
     {
-        public const string ToolVersion = "1.1.0";
+        public const string ToolVersion = "1.1.1";
         internal const long MaxLogFileBytes = 256 * 1024;
 
         private static readonly object _logLock = new object();
@@ -151,6 +151,23 @@ namespace PetitPlanetFpsUnlocker
                 string.IsNullOrWhiteSpace(context) ? "UnhandledException" : context,
                 exType,
                 exMsg);
+
+            // The top frames turn "Parameter is not valid" into something actionable without a debugger.
+            // Stack frames contain method names only (no file paths), so this stays privacy-safe.
+            if (ex != null && !string.IsNullOrEmpty(ex.StackTrace))
+            {
+                string[] frames = ex.StackTrace.Split('\n');
+                int appended = 0;
+                for (int i = 0; i < frames.Length && appended < 3; i++)
+                {
+                    string frame = frames[i].Trim();
+                    if (frame.Length == 0)
+                        continue;
+                    msg += (appended == 0 ? " @ " : " <- ") + frame;
+                    appended++;
+                }
+            }
+
             WriteEntry("ERROR", category, msg, 0);
         }
 

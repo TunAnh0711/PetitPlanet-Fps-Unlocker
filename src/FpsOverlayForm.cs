@@ -239,6 +239,7 @@ namespace PetitPlanetFpsUnlocker
                     ? Math.Round(_metrics.CurrentFps).ToString("0", CultureInfo.InvariantCulture)
                     : "--";
                 string targetLine = BuildTargetLine();
+                bool etwFailed = !_metrics.IsEtwActive && !string.IsNullOrEmpty(_metrics.ErrorMessage);
 
                 SizeF numberSize = g.MeasureString(fpsText, _fontFps);
                 float unitX = 8f + numberSize.Width;
@@ -257,7 +258,7 @@ namespace PetitPlanetFpsUnlocker
                 using (var unitBrush = new SolidBrush(Color.FromArgb(225, ColorTarget)))
                     g.DrawString("FPS", _fontUnit, unitBrush, unitX, 22f);
 
-                using (var targetBrush = new SolidBrush(ColorTarget))
+                using (var targetBrush = new SolidBrush(etwFailed ? ColorFpsMid : ColorTarget))
                     g.DrawString(targetLine, _fontTarget, targetBrush, 9f, 52f);
 
                 DrawPinButton(g);
@@ -269,8 +270,14 @@ namespace PetitPlanetFpsUnlocker
         private string BuildTargetLine()
         {
             string target = _unlimitedFps ? "MAX" : _targetFps.ToString(CultureInfo.InvariantCulture);
-            return L10n.T("MỤC TIÊU " + target, "TARGET " + target, "目标 " + target);
-        }
+            string line = L10n.T("MỤC TIÊU " + target, "TARGET " + target, "目标 " + target);
+
+            // Tell the user WHY the meter shows "--" instead of a number (no admin rights, ETW session
+            // limit reached, provider unavailable) rather than leaving them guessing.
+            if (!_metrics.IsEtwActive && !string.IsNullOrEmpty(_metrics.ErrorMessage))
+                line += L10n.T(" · ETW LỖI", " · ETW ERR", " · ETW 错误");
+
+            return line;        }
 
         private void DrawPinButton(Graphics g)
         {

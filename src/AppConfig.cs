@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Security;
 using System.Text;
@@ -141,6 +141,8 @@ namespace PetitPlanetFpsUnlocker
         public int OverlayX { get; set; }
         public int OverlayY { get; set; }
         public bool OverlayPinned { get; set; }
+        public int HotkeyToggleOverlay { get; set; }
+        public int HotkeyTogglePin { get; set; }
         public string LaunchArgs { get; set; }
 
         public AppConfig()
@@ -166,9 +168,13 @@ namespace PetitPlanetFpsUnlocker
             MinimizeOnLaunch = true;
             MinimizeToTrayOnClose = true;
             ExitOnGameExit = false;
-            OverlayX = -1;
-            OverlayY = -1;
+            // int.MinValue = no saved position yet. Real coordinates may be negative
+            // when a secondary monitor sits left of / above the primary one.
+            OverlayX = int.MinValue;
+            OverlayY = int.MinValue;
             OverlayPinned = false;
+            HotkeyToggleOverlay = Hotkeys.None;
+            HotkeyTogglePin = Hotkeys.None;
             LaunchArgs = string.Empty;
         }
 
@@ -813,6 +819,32 @@ namespace PetitPlanetFpsUnlocker
                         }
                         break;
 
+                    case "HotkeyToggleOverlay":
+                        int hotOverlay;
+                        if (int.TryParse(val, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out hotOverlay) && Hotkeys.IsSupported(hotOverlay))
+                        {
+                            cfg.HotkeyToggleOverlay = hotOverlay;
+                            validKeyCount++;
+                        }
+                        else
+                        {
+                            hasInvalidEntries = true;
+                        }
+                        break;
+
+                    case "HotkeyTogglePin":
+                        int hotPin;
+                        if (int.TryParse(val, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out hotPin) && Hotkeys.IsSupported(hotPin))
+                        {
+                            cfg.HotkeyTogglePin = hotPin;
+                            validKeyCount++;
+                        }
+                        else
+                        {
+                            hasInvalidEntries = true;
+                        }
+                        break;
+
                     case "OverlayPinned":
                         bool overlayPinned;
                         if (bool.TryParse(val, out overlayPinned))
@@ -1101,6 +1133,8 @@ namespace PetitPlanetFpsUnlocker
             sb.AppendLine("OverlayX=" + OverlayX.ToString(System.Globalization.CultureInfo.InvariantCulture));
             sb.AppendLine("OverlayY=" + OverlayY.ToString(System.Globalization.CultureInfo.InvariantCulture));
             sb.AppendLine("OverlayPinned=" + OverlayPinned);
+            sb.AppendLine("HotkeyToggleOverlay=" + Hotkeys.Normalize(HotkeyToggleOverlay).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            sb.AppendLine("HotkeyTogglePin=" + Hotkeys.Normalize(HotkeyTogglePin).ToString(System.Globalization.CultureInfo.InvariantCulture));
             sb.AppendLine("LaunchArgs=" + safeArgs);
             return sb.ToString();
         }

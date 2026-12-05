@@ -35,6 +35,10 @@ namespace PetitPlanetFpsUnlocker
             _config = AppConfig.Load(out loadWarning);
             SelectedLanguage = L10n.NormalizeLanguage(_config.Language);
 
+            // Design-time DPI is 96; WinForms rescales the fixed-pixel layout once on load.
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+
             InitializeComponent();
             ApplyTexts();
         }
@@ -56,8 +60,6 @@ namespace PetitPlanetFpsUnlocker
             Text = "Petit Planet FPS Unlocker";
 
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            using (GraphicsPath formPath = CozyTheme.CreateRoundedRectPath(new Rectangle(0, 0, ClientSize.Width, ClientSize.Height), 28))
-                Region = new Region(formPath);
 
             // Whole shell is draggable.
             MouseDown += OnShellMouseDown;
@@ -114,6 +116,8 @@ namespace PetitPlanetFpsUnlocker
             _card.Controls.Add(_btnEn);
 
             _btnZh = CreateLanguageButton("简体中文", new Point(32, startY + (btnH + gap) * 2), new Size(btnW, btnH));
+            // Chinese must not fall back to a different typeface than the Latin options.
+            _btnZh.Font = TrackFont(CozyTheme.CreateChineseFont(13f, true));
             _btnZh.Click += (s, e) => Choose(L10n.LangZh);
             _card.Controls.Add(_btnZh);
 
@@ -210,11 +214,24 @@ namespace PetitPlanetFpsUnlocker
             _dragging = false;
         }
 
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            // Applied after auto-scaling so the radius matches the final window size.
+            CozyTheme.ApplyRoundedRegion(this, 28);
+        }
+
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            CozyTheme.ApplyRoundedRegion(this, 28);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (GraphicsPath p = CozyTheme.CreateRoundedRectPath(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 28f))
+            using (GraphicsPath p = CozyTheme.CreateRoundedRectPath(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 28f * CozyTheme.DpiScale(this)))
             using (var pen = new Pen(Color.FromArgb(70, 245, 239, 220), 1.4f))
                 e.Graphics.DrawPath(pen, p);
         }

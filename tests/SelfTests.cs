@@ -107,6 +107,8 @@ namespace PetitPlanetFpsUnlocker.Tests
                 RunTest("[Unified 07] Extended AppConfig round-trip, legacy INI compat, Display args & L10n", TestUnifiedConfigDisplayAndL10n);
                 RunTest("[Unified 08] Local read-only verification against installed game binaries (if present)", TestUnifiedLocalInstalledReadOnlyCheck);
                 RunTest("[Unified 09] FpsFrameTracker real-FPS / frametime / 1% low & overlay config", TestUnifiedFpsFrameTrackerAndOverlayConfig);
+                RunTest("[Unified 10] Global hotkey packing, captions, and config allowlist", TestUnifiedHotkeyPackingAndConfig);
+                RunTest("[Unified 11] VSync status wording (off / unavailable) and overlay coordinate round-trip", TestUnifiedStatusWordingAndOverlayCoords);
             }
             finally
             {
@@ -4275,6 +4277,125 @@ namespace PetitPlanetFpsUnlocker.Tests
                 Assert(warn == null, "Overlay config load warning: " + warn);
                 AssertEqual(true, loaded.ShowFpsOverlay, "ShowFpsOverlay round-trip");
                 AssertEqual(2, loaded.OverlayCorner, "OverlayCorner round-trip");
+            }
+            finally
+            {
+                TryDeleteDirectory(tempDir);
+            }
+        }
+
+        private static void TestUnifiedHotkeyPackingAndConfig()
+        {
+            uint mods;
+            int vk;
+
+            AssertEqual(0, Hotkeys.None, "Disabled hotkey must be 0");
+            Assert(!Hotkeys.TryDecode(Hotkeys.None, out mods, out vk), "Disabled hotkey must not decode");
+            AssertEqual(null, Hotkeys.Describe(Hotkeys.None), "Disabled hotkey has no caption");
+
+            Assert(Hotkeys.TryDecode(Hotkeys.F9, out mods, out vk), "F9 must decode");
+            AssertEqual(0u, mods, "F9 must not carry modifiers");
+            AssertEqual(0x78, vk, "F9 virtual-key code");
+            AssertEqual("F9", Hotkeys.Describe(Hotkeys.F9), "F9 caption");
+            AssertEqual("Ctrl + Shift + O", Hotkeys.Describe(Hotkeys.CtrlShiftO), "Ctrl+Shift+O caption");
+            AssertEqual("Alt + O", Hotkeys.Describe(Hotkeys.AltO), "Alt+O caption");
+
+            // Every offered choice must be unique, supported and decodable.
+            var seen = new List<int>();
+            for (int i = 0; i < Hotkeys.Supported.Length; i++)
+            {
+                int code = Hotkeys.Supported[i];
+                Assert(seen.IndexOf(code) < 0, "Duplicate entry in Hotkeys.Supported: " + code);
+                seen.Add(code);
+
+                if (code == Hotkeys.None)
+                    continue;
+
+                Assert(Hotkeys.IsSupported(code), "Supported entry rejected by IsSupported");
+                Assert(Hotkeys.TryDecode(code, out mods, out vk), "Supported entry must decode: " + code);
+                Assert(vk > 0 && vk <= 0xFF, "Virtual key out of range for " + code);
+                Assert(!string.IsNullOrEmpty(Hotkeys.Describe(code)), "Supported entry must have a caption: " + code);
+            }
+
+            // A corrupted config must never be able to register an arbitrary system-wide key.
+            int arbitrary = Hotkeys.Encode(Hotkeys.ModControl, 0x41); // Ctrl+A
+            Assert(!Hotkeys.IsSupported(arbitrary), "Arbitrary Ctrl+A must not be accepted from config");
+            AssertEqual(Hotkeys.None, Hotkeys.Normalize(arbitrary), "Unknown hotkey normalizes to disabled");
+            AssertEqual(Hotkeys.F8, Hotkeys.Normalize(Hotkeys.F8), "Known hotkey survives normalization");
+
+            string tempDir = Path.Combine(Path.GetTempPath(), "pp_hotkey_cfg_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tempDir);
+                string cfgPath = Path.Combine(tempDir, "config.ini");
+                var cfg = new AppConfig
+                {
+                    HotkeyToggleOverlay = Hotkeys.F10,
+                    HotkeyTogglePin = Hotkeys.CtrlShiftO
+                };
+                string err;
+                Assert(cfg.Save(cfgPath, out err), "Save hotkey config failed: " + err);
+
+                string warn;
+                AppConfig loaded = AppConfig.Load(cfgPath, out warn);
+                Assert(warn == null, "Hotkey config load warning: " + warn);
+                AssertEqual(Hotkeys.F10, loaded.HotkeyToggleOverlay, "HotkeyToggleOverlay round-trip");
+                AssertEqual(Hotkeys.CtrlShiftO, loaded.HotkeyTogglePin, "HotkeyTogglePin round-trip");
+
+                var defaults = new AppConfig();
+                AssertEqual(Hotkeys.None, defaults.HotkeyToggleOverlay, "Hotkeys default to disabled");
+                AssertEqual(int.MinValue, defaults.OverlayX, "Overlay X defaults to int.MinValue");
+                AssertEqual(int.MinValue, defaults.OverlayY, "Overlay Y defaults to int.MinValue");
+
+                // A tampered value is rejected without discarding the rest of the file.
+                string tampered = Path.Combine(tempDir, "tampered.ini");
+                File.WriteAllText(tampered, "HotkeyToggleOverlay=" + arbitrary + "\nTargetFps=165\n", Encoding.UTF8);
+                AppConfig recovered = AppConfig.Load(tampered, out warn);
+                AssertEqual(Hotkeys.None, recovered.HotkeyToggleOverlay, "Unsupported hotkey falls back to disabled");
+                AssertEqual(165, recovered.TargetFps, "Valid keys survive a rejected hotkey");
+            }
+            finally
+            {
+                TryDeleteDirectory(tempDir);
+            }
+        }
+
+        private static void TestUnifiedStatusWordingAndOverlayCoords()
+        {
+            string off = FpsUnlockerEngine.FormatUnlockedStatus(144, false, true, false, 0x1E01E60);
+            Assert(off.Contains("VSync: off"), "VSync-off status must say so: " + off);
+            Assert(!off.Contains("UNAVAILABLE"), "VSync-off status must not claim unavailability: " + off);
+
+            string unavailable = FpsUnlockerEngine.FormatUnlockedStatus(144, false, false, true, 0x1E01E60);
+            Assert(unavailable.Contains("VSync: UNAVAILABLE"), "VSync-unavailable status must be explicit: " + unavailable);
+
+            string plain = FpsUnlockerEngine.FormatUnlockedStatus(144, false, false, false, 0x1E01E60);
+            Assert(!plain.Contains("VSync"), "VSync must stay silent when it was not requested: " + plain);
+            Assert(plain.Contains("144 FPS"), "Status must report the applied FPS: " + plain);
+            Assert(plain.Contains("1E01E60"), "Status must include the resolved RVA: " + plain);
+
+            string powerSave = FpsUnlockerEngine.FormatUnlockedStatus(10, true, false, false, 0x1E01E60);
+            Assert(powerSave.Contains("Power Save"), "Power-save status must be labelled: " + powerSave);
+
+            string unlimited = FpsUnlockerEngine.FormatUnlockedStatus(0, false, true, false, 0x1E01E60);
+            Assert(unlimited.Contains("Unlimited"), "Unlimited status must be labelled: " + unlimited);
+
+            // Overlay coordinates may legitimately be negative on a monitor left of the primary one.
+            string tempDir = Path.Combine(Path.GetTempPath(), "pp_overlay_coords_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tempDir);
+                string cfgPath = Path.Combine(tempDir, "config.ini");
+                var cfg = new AppConfig { OverlayX = -1920, OverlayY = -240, OverlayPinned = true };
+                string err;
+                Assert(cfg.Save(cfgPath, out err), "Save overlay coords failed: " + err);
+
+                string warn;
+                AppConfig loaded = AppConfig.Load(cfgPath, out warn);
+                Assert(warn == null, "Overlay coords load warning: " + warn);
+                AssertEqual(-1920, loaded.OverlayX, "Negative OverlayX must round-trip");
+                AssertEqual(-240, loaded.OverlayY, "Negative OverlayY must round-trip");
+                AssertEqual(true, loaded.OverlayPinned, "OverlayPinned round-trip");
             }
             finally
             {

@@ -55,6 +55,8 @@ Không hook, không inject. Tool lắng nghe sự kiện `Present` từ provider
 - **Kéo thả tự do** trên toàn màn hình; vị trí được lưu cho lần mở sau.
 - **Nút ghim**: khoá HUD tại chỗ và bật **xuyên chuột** để không bao giờ cướp click của game. Bỏ ghim để kéo lại.
 - Màu đổi theo ngưỡng: xanh khi đạt ≥ 95% mục tiêu, vàng khi ≥ 70%, đỏ khi thấp hơn.
+- **Menu tray**: ghim/bỏ ghim và **đặt lại vị trí** overlay mà không cần mở cửa sổ chính.
+- Nếu ETW không khởi động được (thiếu quyền quản trị, hết phiên), HUD ghi rõ **`ETW LỖI`** thay vì chỉ hiện `--`.
 
 ### 5. Auto-Attach
 
@@ -62,6 +64,7 @@ Bạn không cần mở game từ tool. Cứ mở game qua HoYoPlay như bình t
 
 - Dò cài đặt qua registry **Global** (`HKCU\SOFTWARE\Cognosphere\HYP`) và **CN** (`HKCU\SOFTWARE\miHoYo\HYP`), tiến trình đang chạy, và các đường dẫn mặc định.
 - Quá trình gắn vẫn đi qua **đầy đủ** cổng kiểm định chữ ký — không có đường tắt.
+- **Menu tray**: **dừng mở khóa** khi vẫn muốn giữ game chạy, và **gắn lại** bất cứ lúc nào.
 
 ### 6. Tiết kiệm điện nền (Power Save) & ưu tiên CPU
 
@@ -83,13 +86,26 @@ Bật trong **Cài đặt → Tự thoát tool khi tắt game**. Khi tool xác n
 
 Bấm nút **↗** trên thanh điều hướng (hoặc menu tray) để tạo shortcut ngoài Desktop. Shortcut dùng **đúng icon của `PetitPlanet.exe`** (`IconLocation` trỏ thẳng vào file game) nên hiện y hệt logo Petit Planet, không cần chép lại ảnh.
 
-### 10. Đa ngôn ngữ Việt / English / 中文
+### 10. Phím tắt toàn cục
+
+Điều khiển overlay ngay khi game đang giữ màn hình — không cần Alt-Tab:
+
+| Hành động | Lựa chọn trong Cài đặt |
+| :--- | :--- |
+| Bật / tắt Overlay FPS | `F8`, `F9`, `F10`, `Ctrl + Shift + O`, `Alt + O` hoặc **Tắt** |
+| Ghim / bỏ ghim Overlay | cùng danh sách trên (mặc định **Tắt**) |
+
+- Đăng ký bằng `RegisterHotKey` kèm cờ **không lặp**, nhả sạch khi đổi cấu hình hoặc thoát tool.
+- Chỉ những tổ hợp trong danh sách trên mới được chấp nhận từ `config.ini`; sửa tay file cấu hình cũng không thể đăng ký một phím hệ thống tùy ý.
+- Nếu tổ hợp đã bị ứng dụng khác chiếm, tool **không giành** phím đó mà báo ngay trên thanh trạng thái.
+
+### 11. Đa ngôn ngữ Việt / English / 中文
 
 - Lần mở đầu tiên hiện màn hình chọn ngôn ngữ, lưu lại và không hỏi lại.
 - Đổi bất cứ lúc nào bằng nút `VI/EN/中` trên thanh điều hướng hoặc trong Cài đặt.
 - **Toàn bộ** thông điệp trạng thái và lỗi của engine (149 chuỗi) đều đã bản địa hóa.
 
-### 11. Bảo mật
+### 12. Bảo mật
 
 - **Authenticode (`WinVerifyTrust`) chạy trước** khi parse PE hay đọc bất cứ thứ gì: kiểm tra **độc lập** cả `PetitPlanet.exe` và `UnityPlayer.dll`, hai file không bảo chứng cho nhau.
 - Chấp nhận chữ ký chính thức của **CN (`miHoYo Co.,Ltd.`)** và **Global (`COGNOSPHERE PTE. LTD.`)**, cộng chữ ký Unity chuẩn cho `UnityPlayer.dll`.
@@ -97,7 +113,7 @@ Bấm nút **↗** trên thanh điều hướng (hoặc menu tray) để tạo s
 - Đối chiếu `SizeOfImage` lúc chạy với PE trên đĩa, xác minh danh tính tiến trình qua `GetProcessTimes`, kiểm tra biên `.data` và giá trị khởi tạo `-1`, dừng ghi ngay nếu module bị nạp lại hoặc giá trị bất thường.
 - **3 mẫu byte** cho `targetFrameRate` (1 chính + 2 dự phòng); mọi mẫu đều yêu cầu **khớp duy nhất**, khớp nhiều chỗ thì từ chối định vị.
 
-### 12. Cấu hình & log chẩn đoán
+### 13. Cấu hình & log chẩn đoán
 
 - **Config**: `<thư mục exe>\config.ini`, tự chuyển sang `%LOCALAPPDATA%\PetitPlanetFpsUnlocker\config.ini` nếu thư mục exe chỉ đọc. Ghi bằng `File.Replace` (atomic), có backup `.bak`.
 - **Log**: `%LOCALAPPDATA%\PetitPlanetFpsUnlocker\diagnostics.log`, xoay vòng ở 256 KB, **tự động ẩn** `%USERPROFILE%` và đường dẫn ổ đĩa cá nhân, không ghi tham số khởi chạy, **không kết nối mạng**.
@@ -113,7 +129,7 @@ Bấm nút **↗** trên thanh điều hướng (hoặc menu tray) để tạo s
 | Hệ điều hành | Windows 10 / Windows 11 (64-bit) |
 | Runtime | `.NET Framework 4.8` — có sẵn trên Windows, **không cần cài thêm** |
 | Quyền | **Administrator** (UAC) — vì `PetitPlanet.exe` chạy elevated và DXGI ETW cần quyền quản trị |
-| Dung lượng | ~780 KB (một file `.exe` duy nhất, đã nhúng font và ảnh) |
+| Dung lượng | ~790 KB (một file `.exe` duy nhất, đã nhúng font và ảnh) |
 
 ### Cách 1 — Tải bản build sẵn (khuyến nghị)
 
@@ -140,14 +156,14 @@ Không cần Visual Studio hay .NET SDK. Windows 10/11 đã có sẵn compiler 6
 git clone https://github.com/TunAnh0711/PetitPlanet-Fps-Unlocker.git
 cd PetitPlanet-Fps-Unlocker
 
-# Chạy toàn bộ 65 bài kiểm thử offline
+# Chạy toàn bộ 67 bài kiểm thử offline
 powershell -ExecutionPolicy Bypass -File .\scripts\test.ps1
 
 # Build ra một file .exe duy nhất (font + ảnh nhúng sẵn)
 powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -OutputPath "dist\PetitPlanetFpsUnlocker_Unified.exe"
 ```
 
-Kết quả nằm ở `dist\PetitPlanetFpsUnlocker_Unified.exe`. Build hiện tại: **0 cảnh báo**, **65/65 test pass**.
+Kết quả nằm ở `dist\PetitPlanetFpsUnlocker_Unified.exe`. Build hiện tại: **0 cảnh báo**, **67/67 test pass**.
 
 ---
 
@@ -162,6 +178,7 @@ Kết quả nằm ở `dist\PetitPlanetFpsUnlocker_Unified.exe`. Build hiện t�
    *Hoặc* mở game từ HoYoPlay như bình thường và để **Auto-Attach** tự gắn vào.
 7. Bật **Overlay FPS** để thấy FPS thực ngay trong game; kéo tới vị trí ưng ý rồi bấm **ghim**.
 8. Bấm **↗** để tạo lối tắt ngoài Desktop.
+9. Trong **Cài đặt**, gán **phím tắt** cho Overlay / Ghim để điều khiển khi đang chơi.
 
 > Nếu FPS vẫn đứng ở 60 hoặc đúng bằng tần số quét: kiểm tra lại **Tắt VSync** đã bật chưa, và game có đang được điều khiển bởi tool không.
 
@@ -181,6 +198,8 @@ Kết quả nằm ở `dist\PetitPlanetFpsUnlocker_Unified.exe`. Build hiện t�
 | `ShowFpsOverlay` | bool | `False` | Bật overlay |
 | `OverlayX` / `OverlayY` | int | `-1` | Vị trí overlay đã lưu |
 | `OverlayPinned` | bool | `False` | Overlay đang ghim |
+| `HotkeyToggleOverlay` | int | `0` | Phím tắt bật/tắt Overlay (`0` = tắt) |
+| `HotkeyTogglePin` | int | `0` | Phím tắt ghim Overlay (`0` = tắt) |
 | `ProcessPriority` | int | `3` | `0`=Realtime … `5`=Low |
 | `BorderlessWindow` | bool | `False` | `-popupwindow` |
 | `FullscreenMode` | bool | `False` | `-screen-fullscreen 1` |

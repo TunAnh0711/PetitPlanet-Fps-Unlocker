@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -276,6 +276,17 @@ namespace PetitPlanetFpsUnlocker
                 _lastError = null;
                 _tracker.Reset();
 
+                // Clean up handles left behind by a session whose ProcessTrace loop ended on its own
+                // (e.g. the provider stopped delivering events). Without this, re-enabling the overlay
+                // would leak the old trace handle and overwrite the session handle.
+                Thread staleWorker = _workerThread;
+                if (_traceHandle != INVALID_PROCESSTRACE_HANDLE && _traceHandle != 0)
+                {
+                    try { CloseTrace(_traceHandle); } catch { }
+                    _traceHandle = INVALID_PROCESSTRACE_HANDLE;
+                }
+                StopSessionLocked();
+
                 // Stop any leftover session from a previous crash
                 StopSessionByName();
 
@@ -343,6 +354,11 @@ namespace PetitPlanetFpsUnlocker
                     return false;
                 }
 
+                if (staleWorker != null && staleWorker != Thread.CurrentThread && staleWorker.IsAlive)
+                {
+                    try { staleWorker.Join(1500); } catch { }
+                }
+
                 _isRunning = true;
                 ulong handleCopy = _traceHandle;
                 _workerThread = new Thread(delegate() { ProcessLoop(handleCopy); })
@@ -406,7 +422,10 @@ namespace PetitPlanetFpsUnlocker
             }
             finally
             {
-                _isRunning = false;
+                // Only the worker that still owns the current trace handle may flip the flag;
+                // a stale loop winding down after Start() replaced its handle must not clobber it.
+                if (_traceHandle == traceHandle)
+                    _isRunning = false;
             }
         }
 

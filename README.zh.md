@@ -55,6 +55,8 @@
 - **全屏任意拖动**，位置会被记住，下次打开自动恢复。
 - **图钉按钮**：锁定位置并开启 **鼠标穿透**，绝不抢走游戏的点击；取消图钉即可再次拖动。
 - 颜色阈值：达到目标 95% 以上为绿色，70% 以上为琥珀色，低于 70% 为红色。
+- **托盘菜单**：无需打开主窗口即可锁定/解锁悬浮窗、**重置悬浮窗位置**。
+- 若 ETW 无法启动（缺少管理员权限、会话已满），HUD 会显示 **`ETW 错误`** 而不是只显示 `--`。
 
 ### 5. 自动附加（Auto-Attach）
 
@@ -62,6 +64,7 @@
 
 - 通过 **国际服**（`HKCU\SOFTWARE\Cognosphere\HYP`）与 **国服**（`HKCU\SOFTWARE\miHoYo\HYP`）注册表、正在运行的进程以及常见默认路径发现安装位置。
 - 附加过程依然走 **完整** 的签名校验流程，没有任何捷径。
+- **托盘菜单**：可在保留游戏运行的情况下 **停止解锁**，并随时 **重新附加**。
 
 ### 6. 后台省电（Power Save）与 CPU 优先级
 
@@ -83,13 +86,26 @@
 
 点击左侧导航栏的 **↗** 按钮（或托盘菜单项）即可在桌面创建快捷方式。快捷方式使用 **`PetitPlanet.exe` 自身的图标**（`IconLocation` 直接指向游戏文件），因此显示的正是官方 Petit Planet 图标，无需复制任何图片。
 
-### 10. 多语言 越南语 / English / 中文
+### 10. 全局快捷键
+
+游戏独占屏幕时也能操作悬浮窗，无需 Alt-Tab：
+
+| 操作 | 设置中的可选项 |
+| :--- | :--- |
+| 开关帧率悬浮窗 | `F8`、`F9`、`F10`、`Ctrl + Shift + O`、`Alt + O` 或 **关闭** |
+| 锁定 / 解锁悬浮窗 | 同上（默认 **关闭**） |
+
+- 通过 `RegisterHotKey` 注册并带 **禁止连发** 标志，修改配置或退出时全部释放。
+- 只接受上表中的组合；手工修改 `config.ini` 也无法注册任意系统级热键。
+- 若组合已被其他程序占用，工具不会抢占，而是在状态栏提示冲突。
+
+### 11. 多语言 越南语 / English / 中文
 
 - 首次启动会显示语言选择界面，选择后保存，不再重复询问。
 - 随时可以通过导航栏的 `VI/EN/中` 按钮或设置界面切换。
 - **全部** 引擎状态与错误信息（149 条）均已本地化。
 
-### 11. 安全性
+### 12. 安全性
 
 - **Authenticode（`WinVerifyTrust`）先于一切执行**：在解析 PE 或读取任何内容之前，**分别独立** 校验 `PetitPlanet.exe` 与 `UnityPlayer.dll`，两者互不背书。
 - 接受 **国服（`miHoYo Co.,Ltd.`）** 与 **国际服（`COGNOSPHERE PTE. LTD.`）** 的官方签名，`UnityPlayer.dll` 另兼容 Unity 原厂签名。
@@ -97,7 +113,7 @@
 - 运行时交叉校验 `SizeOfImage` 与磁盘 PE、通过 `GetProcessTimes` 验证进程身份、校验 `.data` 边界与初始值 `-1`，一旦模块重载或数值异常立即停止写入。
 - `targetFrameRate` 共有 **3 个特征码**（1 主 + 2 备用），全部要求 **唯一匹配**，多处匹配时拒绝定位而不是猜测。
 
-### 12. 配置与诊断日志
+### 13. 配置与诊断日志
 
 - **配置**：`<exe 所在目录>\config.ini`，若该目录只读则自动回退到 `%LOCALAPPDATA%\PetitPlanetFpsUnlocker\config.ini`；使用 `File.Replace` 原子写入并保留 `.bak` 备份。
 - **日志**：`%LOCALAPPDATA%\PetitPlanetFpsUnlocker\diagnostics.log`，超过 256 KB 自动轮转，**自动脱敏** `%USERPROFILE%` 与个人盘符路径，不记录启动参数，**不进行任何网络通信**。
@@ -113,7 +129,7 @@
 | 操作系统 | Windows 10 / Windows 11（64 位） |
 | 运行时 | `.NET Framework 4.8` —— Windows 自带，**无需安装** |
 | 权限 | **管理员**（UAC）—— `PetitPlanet.exe` 以管理员权限运行，DXGI ETW 也需要管理员权限 |
-| 体积 | 约 780 KB（单文件 `.exe`，字体与图片已内嵌） |
+| 体积 | 约 790 KB（单文件 `.exe`，字体与图片已内嵌） |
 
 ### 方式一 —— 下载预编译版本（推荐）
 
@@ -140,14 +156,14 @@ Get-Content .\PetitPlanetFpsUnlocker_Unified.exe.sha256
 git clone https://github.com/TunAnh0711/PetitPlanet-Fps-Unlocker.git
 cd PetitPlanet-Fps-Unlocker
 
-# 运行全部 65 项离线自检
+# 运行全部 67 项离线自检
 powershell -ExecutionPolicy Bypass -File .\scripts\test.ps1
 
 # 构建单文件 .exe（字体与图片已内嵌）
 powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -OutputPath "dist\PetitPlanetFpsUnlocker_Unified.exe"
 ```
 
-产物位于 `dist\PetitPlanetFpsUnlocker_Unified.exe`。当前构建：**0 警告**、**65/65 测试通过**。
+产物位于 `dist\PetitPlanetFpsUnlocker_Unified.exe`。当前构建：**0 警告**、**67/67 测试通过**。
 
 ---
 
@@ -162,6 +178,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -OutputPath "dist\P
    *或者* 照常用 HoYoPlay 启动游戏，让 **自动附加** 接管。
 7. 开启 **帧率悬浮窗** 即可在游戏内看到真实帧率；拖到合适位置后点击 **图钉**。
 8. 点击 **↗** 创建桌面快捷方式。
+9. 在 **设置** 中为悬浮窗与锁定功能指定 **快捷键**，游戏中即可直接操作。
 
 > 若帧率仍停留在 60 或恰好等于刷新率，请确认 **关闭 VSync** 已开启，且游戏确实由本工具接管。
 
@@ -181,6 +198,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -OutputPath "dist\P
 | `ShowFpsOverlay` | bool | `False` | 开启悬浮窗 |
 | `OverlayX` / `OverlayY` | int | `-1` | 悬浮窗保存的位置 |
 | `OverlayPinned` | bool | `False` | 悬浮窗图钉状态 |
+| `HotkeyToggleOverlay` | int | `0` | 开关悬浮窗快捷键（`0` = 关闭） |
+| `HotkeyTogglePin` | int | `0` | 锁定悬浮窗快捷键（`0` = 关闭） |
 | `ProcessPriority` | int | `3` | `0`=Realtime … `5`=Low |
 | `BorderlessWindow` | bool | `False` | `-popupwindow` |
 | `FullscreenMode` | bool | `False` | `-screen-fullscreen 1` |

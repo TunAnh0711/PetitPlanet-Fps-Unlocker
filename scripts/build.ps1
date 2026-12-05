@@ -1,5 +1,7 @@
 ﻿param(
-    [string]$OutputPath = ""
+    [string]$OutputPath = "",
+    # Screenshot builds omit the UAC manifest: `--shot` must run without an elevation prompt.
+    [switch]$ScreenshotBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +26,11 @@ if (-not [string]::IsNullOrWhiteSpace($outputDir) -and -not (Test-Path $outputDi
     New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 }
 
+$manifestArg = @()
+if (-not $ScreenshotBuild) {
+    $manifestArg = @("/win32manifest:$(Join-Path $srcDir 'app.manifest')")
+}
+
 & $csc `
     /nologo `
     /warn:4 `
@@ -31,7 +38,7 @@ if (-not [string]::IsNullOrWhiteSpace($outputDir) -and -not (Test-Path $outputDi
     /platform:x64 `
     /optimize+ `
     /utf8output `
-    "/win32manifest:$(Join-Path $srcDir 'app.manifest')" `
+    $manifestArg `
     "/out:$OutputPath" `
     "/resource:$(Join-Path $fontsDir 'iCielPony.ttf'),iCielPony.ttf" `
     "/resource:$(Join-Path $assetsDir 'logo_petit.png'),logo_petit.png" `
@@ -45,6 +52,7 @@ if (-not [string]::IsNullOrWhiteSpace($outputDir) -and -not (Test-Path $outputDi
     /reference:System.Windows.Forms.dll `
     (Join-Path $srcDir 'AssemblyInfo.cs') `
     (Join-Path $srcDir 'L10n.cs') `
+    (Join-Path $srcDir 'Hotkeys.cs') `
     (Join-Path $srcDir 'DiagLogger.cs') `
     (Join-Path $srcDir 'NativeMethods.cs') `
     (Join-Path $srcDir 'GameLocator.cs') `

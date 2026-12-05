@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -6,6 +6,7 @@ using System.Drawing.Text;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 namespace PetitPlanetFpsUnlocker
 {
@@ -23,6 +24,7 @@ namespace PetitPlanetFpsUnlocker
         public static readonly Color RailBg = Color.FromArgb(52, 44, 39);            // #342C27 rail
         public static readonly Color CardWhite = Color.FromArgb(241, 235, 215);      // #F1EBD7 cream card
         public static readonly Color CardBorder = Color.FromArgb(217, 207, 178);     // #D9CFB2 cream border
+        public static readonly Color FieldFill = Color.FromArgb(253, 250, 242);      // #FDFAF2 input field
 
         // Cream variants used as card fills / badges
         public static readonly Color PastelSage = Color.FromArgb(233, 226, 205);     // #E9E2CD
@@ -121,6 +123,74 @@ namespace PetitPlanetFpsUnlocker
         public static Font CreateDisplayBoldFont(float sizePt)
         {
             return CreateDisplayFont(sizePt);
+        }
+
+        // -------------------------------------------------------------------
+        // DPI helpers: the app is PerMonitorV2 aware, fonts are in points (so they grow with
+        // DPI on their own) while every hard-coded pixel below must be scaled explicitly.
+        // -------------------------------------------------------------------
+        public static float DpiScale(Control control)
+        {
+            try
+            {
+                int dpi = control.DeviceDpi;
+                return dpi > 0 ? dpi / 96f : 1f;
+            }
+            catch (Exception)
+            {
+                return 1f;
+            }
+        }
+
+        public static int Scale(int value96, Control control)
+        {
+            return (int)Math.Round(value96 * DpiScale(control));
+        }
+
+        /// <summary>
+        /// Applies (or re-applies after a resize / monitor change) the rounded window shape.
+        /// Radius is expressed in 96-DPI pixels and scaled to the window's current DPI.
+        /// </summary>
+        public static void ApplyRoundedRegion(Form form, int radius96)
+        {
+            if (form == null || form.IsDisposed)
+                return;
+
+            try
+            {
+                int radius = Scale(radius96, form);
+                using (GraphicsPath path = CreateRoundedRectPath(new Rectangle(0, 0, form.ClientSize.Width, form.ClientSize.Height), radius))
+                    form.Region = new Region(path);
+            }
+            catch (Exception ex)
+            {
+                DiagLogger.LogException("Theme", "ApplyRoundedRegion", ex);
+            }
+        }
+
+        /// <summary>
+        /// Bold CJK face used for Chinese UI and for Chinese script that must match the weight of
+        /// the Latin display font. Prefers the optional external HanWangMingBlack font, then
+        /// Microsoft YaHei UI (ships with Windows 10/11), then the system UI font.
+        /// </summary>
+        public static Font CreateChineseFont(float sizePt, bool bold)
+        {
+            EnsureInitialized();
+
+            try
+            {
+                if (_chineseFamily != null)
+                    return new Font(_chineseFamily, sizePt, FontStyle.Regular, GraphicsUnit.Point);
+
+                using (var probe = new FontFamily("Microsoft YaHei UI"))
+                {
+                    return new Font(probe, sizePt, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+                }
+            }
+            catch (Exception)
+            {
+                return new Font(SystemFonts.MessageBoxFont.FontFamily, sizePt, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+            }
         }
 
         public static Image GetAssetImage(string resourceName)

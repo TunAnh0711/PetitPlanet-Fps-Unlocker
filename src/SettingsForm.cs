@@ -9,6 +9,7 @@ namespace PetitPlanetFpsUnlocker
     /// <summary>
     /// Advanced settings dialog in the Petit Planet dialog language:
     /// dark wood shell, cream cards, brown pill actions.
+    /// Layout is authored at 96 DPI; <see cref="AutoScaleMode.Dpi"/> scales it on high-DPI monitors.
     /// </summary>
     public sealed class SettingsForm : Form
     {
@@ -18,11 +19,15 @@ namespace PetitPlanetFpsUnlocker
         private CozyToggleSwitch _tglAutoAttach;
         private CozyToggleSwitch _tglOverlayPin;
         private NumericUpDown _numBgFps;
-        private ComboBox _cmbPriority;
+        private CozyDropdown _ddPriority;
+        private CozyDropdown _ddHotkeyOverlay;
+        private CozyDropdown _ddHotkeyPin;
+        private readonly List<int> _hotkeyOverlayCodes = new List<int>();
+        private readonly List<int> _hotkeyPinCodes = new List<int>();
 
         private CozyToggleSwitch _tglBorderless;
         private CozyToggleSwitch _tglFullscreen;
-        private ComboBox _cmbMonitor;
+        private CozyDropdown _ddMonitor;
         private CozyToggleSwitch _tglCustomRes;
         private NumericUpDown _numWidth;
         private NumericUpDown _numHeight;
@@ -31,7 +36,7 @@ namespace PetitPlanetFpsUnlocker
         private CozyToggleSwitch _tglMinLaunch;
         private CozyToggleSwitch _tglMinClose;
         private CozyToggleSwitch _tglExitOnExit;
-        private ComboBox _cmbLanguage;
+        private CozyDropdown _ddLanguage;
 
         private Point _dragStart;
         private bool _dragging;
@@ -43,6 +48,11 @@ namespace PetitPlanetFpsUnlocker
             _config = config;
             CozyTheme.EnsureInitialized();
             DoubleBuffered = true;
+
+            // Design-time DPI is 96; WinForms rescales every child control once on load.
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+
             InitializeComponent();
             LoadValues();
         }
@@ -58,12 +68,9 @@ namespace PetitPlanetFpsUnlocker
             Text = L10n.T("Cài đặt nâng cao", "Advanced Settings", "高级设置");
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(600, 692);
+            ClientSize = new Size(600, 716);
             BackColor = CozyTheme.ShellBg;
             Font = TrackFont(CozyTheme.CreateDisplayFont(9.0f));
-
-            using (GraphicsPath formPath = CozyTheme.CreateRoundedRectPath(new Rectangle(0, 0, ClientSize.Width, ClientSize.Height), 26))
-                Region = new Region(formPath);
 
             int pad = 20;
             int w = ClientSize.Width - pad * 2;
@@ -114,40 +121,39 @@ namespace PetitPlanetFpsUnlocker
             int y = 62;
 
             // ---------------------------------------------------------------
-            // Card 1: Performance, Auto-Attach & Overlay
+            // Card 1: Performance, Overlay, hotkeys & Auto-Attach
             // ---------------------------------------------------------------
             var cardPerf = new CozyCard
             {
                 CardColor = CozyTheme.CardWhite,
                 CornerRadius = 22,
                 Location = new Point(pad, y),
-                Size = new Size(w, 176)
+                Size = new Size(w, 212)
             };
             Controls.Add(cardPerf);
 
-            AddSectionTitle(cardPerf, L10n.T("Hiệu năng, Overlay & Tự động gắn", "Performance, Overlay & Auto-Attach", "性能、悬浮窗与自动附加"), 18, 12);
+            AddSectionTitle(cardPerf, L10n.T("Hiệu năng, Overlay & Phím tắt", "Performance, Overlay & Hotkeys", "性能、悬浮窗与快捷键"), 18, 12);
 
             AddSettingLabel(cardPerf, L10n.T("Tự động gắn khi mở game qua HoYoPlay", "Auto-attach to externally launched game", "自动附加 HoYoPlay 启动的游戏"), 18, 46);
             _tglAutoAttach = new CozyToggleSwitch { Location = new Point(310, 44) };
             cardPerf.Controls.Add(_tglAutoAttach);
 
             AddSettingLabel(cardPerf, L10n.T("FPS nền (Power Save):", "Background FPS (Power Save):", "后台省电帧率:"), 18, 84);
-            _numBgFps = new NumericUpDown
-            {
-                Minimum = AppConfig.MinBackgroundFps,
-                Maximum = AppConfig.MaxBackgroundFps,
-                Location = new Point(250, 81),
-                Size = new Size(76, 26),
-                BackColor = CozyTheme.CardWhite,
-                BorderStyle = BorderStyle.FixedSingle,
-                TextAlign = HorizontalAlignment.Center,
-                Font = TrackFont(CozyTheme.CreateDisplayFont(10f))
-            };
-            cardPerf.Controls.Add(_numBgFps);
+            _numBgFps = CreateCozyNumeric(AppConfig.MinBackgroundFps, AppConfig.MaxBackgroundFps, 1, 10f);
+            cardPerf.Controls.Add(CozyField.Host(_numBgFps, 90, 36, 250, 75));
 
             AddSettingLabel(cardPerf, L10n.T("Ghim Overlay (xuyên chuột):", "Pin Overlay (click-through):", "锁定悬浮窗（鼠标穿透）:"), 18, 122);
             _tglOverlayPin = new CozyToggleSwitch { Location = new Point(310, 120) };
             cardPerf.Controls.Add(_tglOverlayPin);
+
+            // Global hotkeys: two compact pickers on one row.
+            AddSettingLabel(cardPerf, L10n.T("Phím tắt:", "Hotkeys:", "快捷键:"), 18, 160);
+            AddSettingLabel(cardPerf, L10n.T("Overlay", "Overlay", "悬浮窗"), 100, 160);
+            _ddHotkeyOverlay = CreateCozyDropdown(162, 151, 132);
+            cardPerf.Controls.Add(_ddHotkeyOverlay);
+            AddSettingLabel(cardPerf, L10n.T("Ghim", "Pin", "锁定"), 304, 160);
+            _ddHotkeyPin = CreateCozyDropdown(346, 151, 120);
+            cardPerf.Controls.Add(_ddHotkeyPin);
 
             var lblPrioMini = new Label
             {
@@ -162,13 +168,13 @@ namespace PetitPlanetFpsUnlocker
             };
             cardPerf.Controls.Add(lblPrioMini);
 
-            _cmbPriority = CreateCozyCombo(378, 68, 162);
-            _cmbPriority.Items.AddRange(new object[]
+            _ddPriority = CreateCozyDropdown(372, 75, 162);
+            _ddPriority.SetItems(new string[]
             {
                 "Realtime", "High", "Above Normal", "Normal", "Below Normal", "Low"
             });
-            cardPerf.Controls.Add(_cmbPriority);
-            y += 188;
+            cardPerf.Controls.Add(_ddPriority);
+            y += 224;
 
             // ---------------------------------------------------------------
             // Card 2: Launch & Display Options
@@ -195,66 +201,44 @@ namespace PetitPlanetFpsUnlocker
             cardDisplay.Controls.Add(_tglFullscreen);
 
             AddSettingLabel(cardDisplay, L10n.T("Màn hình (-monitor):", "Monitor (-monitor):", "目标显示器:"), 18, 84);
-            _cmbMonitor = CreateCozyCombo(210, 81, 150);
-            _cmbMonitor.Items.Add(L10n.T("Mặc định", "Default", "默认"));
+            _ddMonitor = CreateCozyDropdown(210, 75, 156);
+            var monitors = new List<string>();
+            monitors.Add(L10n.T("Mặc định", "Default", "默认"));
             for (int m = 1; m <= 8; m++)
-                _cmbMonitor.Items.Add(string.Format("Monitor {0}", m));
-            cardDisplay.Controls.Add(_cmbMonitor);
+                monitors.Add(string.Format("Monitor {0}", m));
+            _ddMonitor.SetItems(monitors);
+            cardDisplay.Controls.Add(_ddMonitor);
 
             AddSettingLabel(cardDisplay, L10n.T("Độ phân giải cửa sổ:", "Custom Windowed Size:", "自定义窗口尺寸:"), 18, 122);
             _tglCustomRes = new CozyToggleSwitch { Location = new Point(210, 120) };
             _tglCustomRes.CheckedChanged += OnDisplayToggleChanged;
             cardDisplay.Controls.Add(_tglCustomRes);
 
-            _numWidth = new NumericUpDown
-            {
-                Minimum = GameDisplayService.MinResolution,
-                Maximum = GameDisplayService.MaxResolution,
-                Increment = 10,
-                Location = new Point(266, 119),
-                Size = new Size(76, 26),
-                BackColor = CozyTheme.CardWhite,
-                BorderStyle = BorderStyle.FixedSingle,
-                TextAlign = HorizontalAlignment.Center,
-                Font = TrackFont(CozyTheme.CreateDisplayFont(9.4f))
-            };
-            cardDisplay.Controls.Add(_numWidth);
+            _numWidth = CreateCozyNumeric(GameDisplayService.MinResolution, GameDisplayService.MaxResolution, 10, 9.4f);
+            cardDisplay.Controls.Add(CozyField.Host(_numWidth, 90, 36, 266, 113));
 
             var lblX = new Label
             {
                 Text = "×",
-                Location = new Point(346, 121),
+                Location = new Point(362, 121),
                 AutoSize = true,
                 ForeColor = CozyTheme.InkSecondary,
                 BackColor = Color.Transparent
             };
             cardDisplay.Controls.Add(lblX);
 
-            _numHeight = new NumericUpDown
-            {
-                Minimum = GameDisplayService.MinResolution,
-                Maximum = GameDisplayService.MaxResolution,
-                Increment = 10,
-                Location = new Point(364, 119),
-                Size = new Size(76, 26),
-                BackColor = CozyTheme.CardWhite,
-                BorderStyle = BorderStyle.FixedSingle,
-                TextAlign = HorizontalAlignment.Center,
-                Font = TrackFont(CozyTheme.CreateDisplayFont(9.4f))
-            };
-            cardDisplay.Controls.Add(_numHeight);
+            _numHeight = CreateCozyNumeric(GameDisplayService.MinResolution, GameDisplayService.MaxResolution, 10, 9.4f);
+            cardDisplay.Controls.Add(CozyField.Host(_numHeight, 90, 36, 382, 113));
 
             AddSettingLabel(cardDisplay, L10n.T("Tham số thêm:", "Extra Args:", "附加参数:"), 18, 160);
             _txtLaunchArgs = new TextBox
             {
-                Location = new Point(150, 157),
-                Size = new Size(w - 168, 26),
                 BorderStyle = BorderStyle.FixedSingle,
                 BackColor = CozyTheme.CardWhite,
                 ForeColor = CozyTheme.InkPrimary,
                 Font = TrackFont(CozyTheme.CreateDisplayFont(9.4f))
             };
-            cardDisplay.Controls.Add(_txtLaunchArgs);
+            cardDisplay.Controls.Add(CozyField.Host(_txtLaunchArgs, w - 168, 36, 150, 151));
             y += 216;
 
             // ---------------------------------------------------------------
@@ -296,11 +280,14 @@ namespace PetitPlanetFpsUnlocker
             };
             cardGeneral.Controls.Add(lblLang);
 
-            _cmbLanguage = CreateCozyCombo(350, 68, 190);
-            _cmbLanguage.Items.Add("Tiếng Việt (vi)");
-            _cmbLanguage.Items.Add("English (en)");
-            _cmbLanguage.Items.Add("简体中文 (zh)");
-            cardGeneral.Controls.Add(_cmbLanguage);
+            _ddLanguage = CreateCozyDropdown(344, 75, 198);
+            _ddLanguage.SetItems(new string[]
+            {
+                "Tiếng Việt (vi)",
+                "English (en)",
+                "简体中文 (zh)"
+            });
+            cardGeneral.Controls.Add(_ddLanguage);
             y += 168;
 
             // ---------------------------------------------------------------
@@ -338,6 +325,19 @@ namespace PetitPlanetFpsUnlocker
             Controls.Add(btnSave);
         }
 
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            // Applied after auto-scaling so the radius matches the final window size.
+            CozyTheme.ApplyRoundedRegion(this, 26);
+        }
+
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            CozyTheme.ApplyRoundedRegion(this, 26);
+        }
+
         private void AddSectionTitle(Control parent, string text, int x, int y)
         {
             parent.Controls.Add(new Label
@@ -368,17 +368,26 @@ namespace PetitPlanetFpsUnlocker
             });
         }
 
-        private ComboBox CreateCozyCombo(int x, int y, int width)
+        /// <summary>Rounded cream picker in the dialog palette (see <see cref="CozyDropdown"/>).</summary>
+        private CozyDropdown CreateCozyDropdown(int x, int y, int width)
         {
-            return new ComboBox
+            return new CozyDropdown
             {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                FlatStyle = FlatStyle.Flat,
-                BackColor = CozyTheme.CardWhite,
-                ForeColor = CozyTheme.InkPrimary,
                 Location = new Point(x, y),
-                Size = new Size(width, 26),
+                Size = new Size(width, 36),
                 Font = TrackFont(CozyTheme.CreateDisplayFont(9.4f))
+            };
+        }
+
+        private NumericUpDown CreateCozyNumeric(int min, int max, int increment, float sizePt)
+        {
+            return new NumericUpDown
+            {
+                Minimum = min,
+                Maximum = max,
+                Increment = increment,
+                TextAlign = HorizontalAlignment.Center,
+                Font = TrackFont(CozyTheme.CreateDisplayFont(sizePt))
             };
         }
 
@@ -387,11 +396,13 @@ namespace PetitPlanetFpsUnlocker
             _tglAutoAttach.Checked = _config.AutoAttach;
             _tglOverlayPin.Checked = _config.OverlayPinned;
             _numBgFps.Value = AppConfig.ClampBackgroundFps(_config.BackgroundFps);
-            _cmbPriority.SelectedIndex = AppConfig.ClampPriority(_config.ProcessPriority);
+            _ddPriority.SelectedIndex = AppConfig.ClampPriority(_config.ProcessPriority);
+            FillHotkeyDropdown(_ddHotkeyOverlay, _hotkeyOverlayCodes, _config.HotkeyToggleOverlay);
+            FillHotkeyDropdown(_ddHotkeyPin, _hotkeyPinCodes, _config.HotkeyTogglePin);
 
             _tglBorderless.Checked = _config.BorderlessWindow && !_config.FullscreenMode;
             _tglFullscreen.Checked = _config.FullscreenMode;
-            _cmbMonitor.SelectedIndex = AppConfig.ClampMonitorIndex(_config.MonitorIndex);
+            _ddMonitor.SelectedIndex = AppConfig.ClampMonitorIndex(_config.MonitorIndex);
             _tglCustomRes.Checked = _config.UseCustomResolution && !_config.FullscreenMode;
             _numWidth.Value = AppConfig.ClampResolution(_config.CustomWidth, 1920);
             _numHeight.Value = AppConfig.ClampResolution(_config.CustomHeight, 1080);
@@ -402,11 +413,41 @@ namespace PetitPlanetFpsUnlocker
             _tglExitOnExit.Checked = _config.ExitOnGameExit;
 
             string lang = L10n.NormalizeLanguage(_config.Language);
-            if (lang == L10n.LangVi) _cmbLanguage.SelectedIndex = 0;
-            else if (lang == L10n.LangZh) _cmbLanguage.SelectedIndex = 2;
-            else _cmbLanguage.SelectedIndex = 1;
+            if (lang == L10n.LangVi) _ddLanguage.SelectedIndex = 0;
+            else if (lang == L10n.LangZh) _ddLanguage.SelectedIndex = 2;
+            else _ddLanguage.SelectedIndex = 1;
 
             UpdateResolutionControls();
+        }
+
+        /// <summary>
+        /// Fills a picker with the supported hotkeys. The caption list is parallel to
+        /// <paramref name="codes"/>, so the selected index maps back to the packed key code.
+        /// </summary>
+        private static void FillHotkeyDropdown(CozyDropdown dropdown, List<int> codes, int current)
+        {
+            codes.Clear();
+            var captions = new List<string>();
+            int normalized = Hotkeys.Normalize(current);
+
+            for (int i = 0; i < Hotkeys.Supported.Length; i++)
+            {
+                int code = Hotkeys.Supported[i];
+                codes.Add(code);
+                captions.Add(code == Hotkeys.None
+                    ? L10n.T("Tắt", "Off", "关闭")
+                    : Hotkeys.Describe(code));
+            }
+
+            dropdown.SetItems(captions);
+            int index = codes.IndexOf(normalized);
+            dropdown.SelectedIndex = index >= 0 ? index : 0;
+        }
+
+        private static int SelectedHotkey(CozyDropdown dropdown, List<int> codes)
+        {
+            int index = dropdown.SelectedIndex;
+            return index >= 0 && index < codes.Count ? codes[index] : Hotkeys.None;
         }
 
         private void OnDisplayToggleChanged(object sender, EventArgs e)
@@ -442,10 +483,12 @@ namespace PetitPlanetFpsUnlocker
             _config.AutoAttach = _tglAutoAttach.Checked;
             _config.OverlayPinned = _tglOverlayPin.Checked;
             _config.BackgroundFps = (int)_numBgFps.Value;
-            _config.ProcessPriority = _cmbPriority.SelectedIndex >= 0 ? _cmbPriority.SelectedIndex : AppConfig.DefaultProcessPriority;
+            _config.ProcessPriority = _ddPriority.SelectedIndex >= 0 ? _ddPriority.SelectedIndex : AppConfig.DefaultProcessPriority;
+            _config.HotkeyToggleOverlay = SelectedHotkey(_ddHotkeyOverlay, _hotkeyOverlayCodes);
+            _config.HotkeyTogglePin = SelectedHotkey(_ddHotkeyPin, _hotkeyPinCodes);
             _config.BorderlessWindow = _tglBorderless.Checked;
             _config.FullscreenMode = _tglFullscreen.Checked;
-            _config.MonitorIndex = _cmbMonitor.SelectedIndex >= 0 ? _cmbMonitor.SelectedIndex : 0;
+            _config.MonitorIndex = _ddMonitor.SelectedIndex >= 0 ? _ddMonitor.SelectedIndex : 0;
             _config.UseCustomResolution = _tglCustomRes.Checked && !_tglFullscreen.Checked;
             _config.CustomWidth = (int)_numWidth.Value;
             _config.CustomHeight = (int)_numHeight.Value;
@@ -455,8 +498,8 @@ namespace PetitPlanetFpsUnlocker
             _config.ExitOnGameExit = _tglExitOnExit.Checked;
 
             string newLang = L10n.LangEn;
-            if (_cmbLanguage.SelectedIndex == 0) newLang = L10n.LangVi;
-            else if (_cmbLanguage.SelectedIndex == 2) newLang = L10n.LangZh;
+            if (_ddLanguage.SelectedIndex == 0) newLang = L10n.LangVi;
+            else if (_ddLanguage.SelectedIndex == 2) newLang = L10n.LangZh;
 
             LanguageChanged = !string.Equals(_config.Language, newLang, StringComparison.OrdinalIgnoreCase);
             _config.Language = newLang;
@@ -482,7 +525,7 @@ namespace PetitPlanetFpsUnlocker
         {
             base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (GraphicsPath p = CozyTheme.CreateRoundedRectPath(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 26f))
+            using (GraphicsPath p = CozyTheme.CreateRoundedRectPath(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 26f * CozyTheme.DpiScale(this)))
             using (var pen = new Pen(Color.FromArgb(64, 245, 239, 220), 1.5f))
                 e.Graphics.DrawPath(pen, p);
         }

@@ -1,5 +1,5 @@
-﻿Petit Planet FPS Unlocker v1.1.0 — Unified Cozy Edition
-星布谷地帧率解锁工具 v1.1.0
+﻿Petit Planet FPS Unlocker v1.1.1 — Unified Cozy Edition
+星布谷地帧率解锁工具 v1.1.1
 
 Công cụ mở khóa giới hạn khung hình cho **Petit Planet (星布谷地)** trên Windows — hỗ trợ cả bản **Global (Cognosphere)** và **CN (miHoYo)**, chạy **100% external memory, không inject DLL**.
 
@@ -8,30 +8,42 @@ Công cụ mở khóa giới hạn khung hình cho **Petit Planet (星布谷地)
 
 ---
 
-## Có gì mới trong v1.1.0
+## Có gì mới trong v1.1.1
 
-Đây là bản hợp nhất: giữ toàn bộ nền bảo mật của `1.0.1`, bổ sung bộ tính năng mở khóa đầy đủ và một lớp giao diện mới.
+Bản vá hoàn thiện phần giao diện còn dang dở của `1.1.0`.
 
-### Tính năng
+### Phím tắt toàn cục
 
-- **Tắt VSync ngoài RAM** — quét `QualitySettings.vSyncCount` trong `UnityPlayer.dll`, ép `vSyncCount = 0` qua `Read/WriteProcessMemory`, **lưu và tự khôi phục** giá trị gốc theo từng quality level khi bỏ chọn hoặc thoát.
-- **Không giới hạn FPS** — ghi `-1` (giá trị gốc của Unity) thay vì ép trần, tự động kèm tắt VSync.
-- **Overlay đo FPS thật** — lắng nghe `Present` từ `Microsoft-Windows-DXGI` qua **Windows ETW** (cùng cơ chế PresentMon / FrameView). HUD **nền trong suốt hoàn toàn**, chỉ hiển thị **FPS thực + FPS mục tiêu**, **kéo thả tự do** và có **nút ghim** để khoá + xuyên chuột. **Không hook, không inject.**
-- **Màn hình chọn ngôn ngữ** — hiện trước menu chính ở lần mở đầu tiên (Việt / English / 简体中文), lưu lại và không hỏi lại.
-- **Giao diện theo hộp thoại trong game** — nền gỗ nâu, card kem, nút pill nâu có badge icon; toàn bộ chữ Việt/Anh dùng font **iCiel Pony** nhúng sẵn trong `.exe`.
-- **Tự thoát khi tắt game** — tuỳ chọn trong Cài đặt.
-- **Lối tắt Desktop** — nút ↗ tạo shortcut dùng **đúng icon `PetitPlanet.exe`**.
-- **Auto-Attach** — cứ mở game từ HoYoPlay, tool tự gắn vào (vẫn đi qua đầy đủ cổng kiểm định chữ ký).
-- **Power Save & CPU Priority** — tự hạ FPS nền khi Alt-Tab, đặt priority tiến trình.
-- **Tùy chọn hiển thị** — borderless (`-popupwindow`), fullscreen, chọn monitor, độ phân giải cửa sổ tùy chỉnh.
-- **Việt hoá toàn bộ thông điệp** — 149 chuỗi trạng thái/lỗi của engine nay theo ngôn ngữ đã chọn, không còn tiếng Trung lọt ra thanh trạng thái.
+- Bật/tắt **Overlay FPS** và **ghim/bỏ ghim** ngay khi game đang giữ màn hình — không cần Alt-Tab.
+- Năm lựa chọn: `F8`, `F9`, `F10`, `Ctrl + Shift + O`, `Alt + O`, hoặc **Tắt** (mặc định).
+- Chỉ những tổ hợp này được chấp nhận từ `config.ini`; file cấu hình bị sửa tay **không thể** đăng ký một phím hệ thống tùy ý.
+- Đăng ký kèm cờ **không lặp**, tự nhả khi đổi cấu hình hoặc thoát. Nếu tổ hợp đã bị ứng dụng khác chiếm, tool **không giành** phím mà báo trên thanh trạng thái.
+
+### Menu tray đầy đủ hơn
+
+- **Ghim / bỏ ghim Overlay** và **đặt lại vị trí** Overlay từ menu tray.
+- **Dừng mở khóa** khi vẫn muốn giữ game chạy, và **gắn lại** vào tiến trình đang chạy — không cần khởi động lại tool.
+
+### Giao diện
+
+- **Ô chọn bo tròn (`CozyDropdown`)**: `ComboBox` gốc luôn tự vẽ khung vuông và bỏ qua `BackColor` khi bật visual styles, nên được thay bằng control vẽ hoàn toàn theo bảng màu trong game; danh sách xổ ra dùng tông kem – mật ong.
+- **Ô nhập bo tròn (`CozyField`)**: ô số và ô văn bản nằm trong khung kem bo tròn thay vì hộp vuông Win32.
+- **Icon thanh điều hướng** vẽ bằng vector (bánh răng, mũi tên) thay vì glyph phụ thuộc font hệ thống.
+- **DPI**: `AutoScaleMode.Dpi` cho cửa sổ chính / Cài đặt / chọn ngôn ngữ; bo góc cửa sổ áp lại theo DPI thực.
+
+### Sửa lỗi
+
+- **Overlay**: toạ độ âm (màn hình phụ bên trái/trên màn hình chính) không còn bị coi là "chưa lưu vị trí".
+- **Overlay**: khi ETW không khởi động được, HUD ghi `ETW LỖI` thay vì chỉ hiện `--`.
+- **ETW**: dọn handle phiên cũ khi vòng `ProcessTrace` tự kết thúc — không rò rỉ, không ghi đè handle khi bật lại overlay.
+- **Thanh trạng thái**: `VSync: đã tắt` chỉ hiện khi thực sự ghi được, `VSync: KHÔNG khả dụng` khi không định vị được ô nhớ.
+- **Độ phân giải tùy chỉnh**: áp dụng lại tối đa 5 lần sau khi vào game (một số bản build đọc lại cấu hình hiển thị từ registry sau màn hình tiêu đề).
+- **Đổi ngôn ngữ**: không còn giải phóng font khi control vẫn tham chiếu.
 
 ### Kỹ thuật
 
-- **Multi-pattern scanner**: `PrimaryPattern` (49 bytes) + 2 pattern dự phòng, cả 3 yêu cầu khớp **duy nhất** và trỏ cùng một RVA.
-- **Hỗ trợ 2 vùng**: allowlist chữ ký nay gồm `miHoYo Co.,Ltd.` (CN) và `COGNOSPHERE PTE. LTD.` (Global), cộng chữ ký Unity chuẩn cho `UnityPlayer.dll`.
-- **Đồng bộ 250 ms**, đánh thức tức thì khi kéo slider.
-- **65 bài kiểm thử offline** (từ 56), build **0 cảnh báo**, `.exe` đơn ~780 KB, zero-dependency trên .NET Framework 4.8.
+- **67 bài kiểm thử offline** (thêm `Unified 10–11`: phím tắt, allowlist cấu hình, toạ độ overlay âm, câu chữ trạng thái VSync), build **0 cảnh báo**, `.exe` đơn file, zero-dependency trên .NET Framework 4.8.
+- `build.ps1 -ScreenshotBuild` để render ảnh tài liệu mà không bị chặn elevation; `--shot` chỉ ghi log thay vì hiện hộp thoại lỗi.
 
 ### Đã xác minh trên bản cài Global (`2022.3.43f1`)
 
@@ -57,6 +69,7 @@ Get-Content .\PetitPlanetFpsUnlocker_Unified.exe.sha256
 
 3. Chạy file `.exe`, chấp nhận UAC, chọn FPS mục tiêu (hoặc bật **Không giới hạn**), bật **Tắt VSync** nếu muốn vượt tần số quét.
 4. Bấm **Khởi chạy & Mở khóa FPS** — hoặc mở game từ HoYoPlay để tool tự gắn.
+5. Trong **Cài đặt**, gán **phím tắt** cho Overlay / Ghim để điều khiển khi đang chơi.
 
 ---
 

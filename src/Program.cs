@@ -11,6 +11,9 @@ namespace PetitPlanetFpsUnlocker
     {
         private const string SingleInstanceMutexName = "PetitPlanetFpsUnlocker_SingleInstance_Mutex";
 
+        /// <summary>True for `--shot` runs: log errors instead of showing modal dialogs that would block.</summary>
+        private static bool _headless;
+
         [STAThread]
         private static void Main(string[] args)
         {
@@ -24,6 +27,7 @@ namespace PetitPlanetFpsUnlocker
             // Self-render screenshot mode: `--shot <outputDir>` renders MainForm, SettingsForm, and FpsOverlayForm to PNGs.
             if (args != null && args.Length >= 2 && string.Equals(args[0], "--shot", StringComparison.OrdinalIgnoreCase))
             {
+                _headless = true;
                 RenderUiScreenshots(args[1]);
                 return;
             }
@@ -91,23 +95,22 @@ namespace PetitPlanetFpsUnlocker
                 : detected;
 
             // 1. Main cozy Bento dashboard (Vietnamese)
-            using (var main = new MainForm())
+            CaptureForm("menu_main", outputDir, delegate
             {
-                main.SuppressRuntimeTimersForScreenshot = true;
-                main.StartPosition = FormStartPosition.Manual;
-                main.Location = new Point(-32000, -32000);
-                main.ShowInTaskbar = false;
-                main.Show();
-                main.ConfigurePreviewStateForScreenshot(samplePath, L10n.LangVi);
-                Application.DoEvents();
-                main.Refresh();
-                using (var bmp = new Bitmap(main.Width, main.Height))
+                using (var main = new MainForm())
                 {
-                    main.DrawToBitmap(bmp, new Rectangle(0, 0, main.Width, main.Height));
-                    bmp.Save(Path.Combine(outputDir, "menu_main.png"), ImageFormat.Png);
+                    main.SuppressRuntimeTimersForScreenshot = true;
+                    main.StartPosition = FormStartPosition.Manual;
+                    main.Location = new Point(-32000, -32000);
+                    main.ShowInTaskbar = false;
+                    main.Show();
+                    main.ConfigurePreviewStateForScreenshot(samplePath, L10n.LangVi);
+                    Application.DoEvents();
+                    main.Refresh();
+                    SaveFormImage(main, Path.Combine(outputDir, "menu_main.png"));
+                    main.Hide();
                 }
-                main.Hide();
-            }
+            });
 
             // 2. Settings cozy Bento dialog
             var sampleCfg = new AppConfig
@@ -127,61 +130,91 @@ namespace PetitPlanetFpsUnlocker
                 MinimizeToTrayOnClose = true,
                 Language = L10n.LangVi
             };
-            using (var settings = new SettingsForm(sampleCfg))
+            CaptureForm("menu_settings", outputDir, delegate
             {
-                settings.StartPosition = FormStartPosition.Manual;
-                settings.Location = new Point(-32000, -32000);
-                settings.ShowInTaskbar = false;
-                settings.Show();
-                Application.DoEvents();
-                settings.Refresh();
-                using (var bmp = new Bitmap(settings.Width, settings.Height))
+                using (var settings = new SettingsForm(sampleCfg))
                 {
-                    settings.DrawToBitmap(bmp, new Rectangle(0, 0, settings.Width, settings.Height));
-                    bmp.Save(Path.Combine(outputDir, "menu_settings.png"), ImageFormat.Png);
+                    settings.StartPosition = FormStartPosition.Manual;
+                    settings.Location = new Point(-32000, -32000);
+                    settings.ShowInTaskbar = false;
+                    settings.Show();
+                    Application.DoEvents();
+                    settings.Refresh();
+                    SaveFormImage(settings, Path.Combine(outputDir, "menu_settings.png"));
+                    settings.Hide();
                 }
-                settings.Hide();
-            }
+            });
 
             // 3. Language picker (first-run gate) preview
-            using (var lang = new LanguageForm())
+            CaptureForm("menu_language", outputDir, delegate
             {
-                lang.StartPosition = FormStartPosition.Manual;
-                lang.Location = new Point(-32000, -32000);
-                lang.ShowInTaskbar = false;
-                lang.Show();
-                Application.DoEvents();
-                lang.Refresh();
-                using (var bmp = new Bitmap(lang.Width, lang.Height))
+                using (var lang = new LanguageForm())
                 {
-                    lang.DrawToBitmap(bmp, new Rectangle(0, 0, lang.Width, lang.Height));
-                    bmp.Save(Path.Combine(outputDir, "menu_language.png"), ImageFormat.Png);
+                    lang.StartPosition = FormStartPosition.Manual;
+                    lang.Location = new Point(-32000, -32000);
+                    lang.ShowInTaskbar = false;
+                    lang.Show();
+                    Application.DoEvents();
+                    lang.Refresh();
+                    SaveFormImage(lang, Path.Combine(outputDir, "menu_language.png"));
+                    lang.Hide();
                 }
-                lang.Hide();
-            }
+            });
 
             // 4. Background-free FPS HUD (transparent PNG: real FPS + target only)
-            using (var overlay = new FpsOverlayForm())
+            CaptureForm("overlay_fps", outputDir, delegate
             {
-                var sampleMetrics = new FpsMetrics
+                using (var overlay = new FpsOverlayForm())
                 {
-                    CurrentFps = 143.8,
-                    FrameTimeMs = 6.95,
-                    OnePercentLowFps = 132.0,
-                    HasRecentFrames = true,
-                    IsEtwActive = true
-                };
-                overlay.UpdateDisplay(sampleMetrics, 144, false);
-                using (Bitmap hud = overlay.RenderHudBitmap())
-                {
-                    hud.Save(Path.Combine(outputDir, "overlay_fps.png"), ImageFormat.Png);
+                    var sampleMetrics = new FpsMetrics
+                    {
+                        CurrentFps = 143.8,
+                        FrameTimeMs = 6.95,
+                        OnePercentLowFps = 132.0,
+                        HasRecentFrames = true,
+                        IsEtwActive = true
+                    };
+                    overlay.UpdateDisplay(sampleMetrics, 144, false);
+                    using (Bitmap hud = overlay.RenderHudBitmap())
+                    {
+                        hud.Save(Path.Combine(outputDir, "overlay_fps.png"), ImageFormat.Png);
+                    }
                 }
+            });
+        }
+
+        /// <summary>
+        /// Renders one shot; a failure is logged with its control name instead of aborting the whole
+        /// batch (and instead of popping a modal dialog that would hang a non-interactive run).
+        /// </summary>
+        private static void CaptureForm(string name, string outputDir, Action render)
+        {
+            try
+            {
+                render();
+                DiagLogger.LogInfo("Shot", "Rendered " + name + ".png");
+            }
+            catch (Exception ex)
+            {
+                DiagLogger.LogException("Shot", "Render " + name, ex);
+            }
+        }
+
+        private static void SaveFormImage(Form form, string path)
+        {
+            using (var bmp = new Bitmap(form.Width, form.Height))
+            {
+                form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
+                bmp.Save(path, ImageFormat.Png);
             }
         }
 
         private static void OnThreadException(object sender, ThreadExceptionEventArgs e)
         {
             DiagLogger.LogException("App", "UI ThreadException", e.Exception);
+            if (_headless)
+                return;
+
             string msg = e.Exception != null ? e.Exception.Message : "Unknown error";
             MessageBox.Show(
                 L10n.T("Lỗi không mong đợi: ", "Unexpected error: ", "程序发生未预期异常：") + msg,
@@ -194,6 +227,9 @@ namespace PetitPlanetFpsUnlocker
         {
             var ex = e.ExceptionObject as Exception;
             DiagLogger.LogException("App", "AppDomain UnhandledException", ex);
+            if (_headless)
+                return;
+
             string msg = ex != null ? ex.Message : "Unknown error";
             MessageBox.Show(
                 L10n.T("Lỗi nghiêm trọng, chương trình sẽ thoát: ", "Fatal error: ", "程序遇到严重错误即将退出：") + msg,

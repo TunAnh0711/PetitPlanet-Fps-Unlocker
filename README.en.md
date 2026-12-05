@@ -55,6 +55,8 @@ No hooking, no injection. The tool listens to `Present` events from the OS provi
 - **Drag it anywhere** on screen; the position is remembered for next time.
 - **Pin button**: locks the HUD in place and makes it **click-through** so it never steals a click from the game. Unpin to move it again.
 - Colour thresholds: green at ≥ 95% of target, amber at ≥ 70%, red below that.
+- **Tray menu**: pin/unpin and **reset the overlay position** without opening the main window.
+- If ETW cannot start (no admin rights, session limit), the HUD shows **`ETW ERR`** instead of a bare `--`.
 
 ### 5. Auto-Attach
 
@@ -62,6 +64,7 @@ You do not have to launch the game from the tool. Start it through HoYoPlay as u
 
 - Discovers installations through the **Global** (`HKCU\SOFTWARE\Cognosphere\HYP`) and **CN** (`HKCU\SOFTWARE\miHoYo\HYP`) registries, the running process, and common default paths.
 - Attaching still goes through the **full** signature verification gate — there is no shortcut.
+- **Tray menu**: **stop unlocking** while keeping the game running, and **re-attach** at any time.
 
 ### 6. Power Save & CPU priority
 
@@ -83,13 +86,26 @@ Enable **Settings → Exit tool when the game closes**. Once the tool confirms t
 
 Press the **↗** rail button (or the tray menu item) to create a Desktop shortcut. The shortcut uses **`PetitPlanet.exe`'s own icon** (`IconLocation` points straight at the game file), so it shows the exact official Petit Planet logo without copying any artwork.
 
-### 10. Vietnamese / English / 中文
+### 10. Global hotkeys
+
+Drive the overlay while the game owns the screen — no Alt-Tab:
+
+| Action | Choices in Settings |
+| :--- | :--- |
+| Toggle the FPS overlay | `F8`, `F9`, `F10`, `Ctrl + Shift + O`, `Alt + O`, or **Off** |
+| Pin / unpin the overlay | same list (default **Off**) |
+
+- Registered with `RegisterHotKey` plus the **no-repeat** flag and released cleanly on config change or exit.
+- Only the combinations above are accepted from `config.ini`; a hand-edited file cannot register an arbitrary system-wide key.
+- If another app already owns the combination the tool never steals it — the conflict is reported in the status bar.
+
+### 11. Vietnamese / English / 中文
 
 - The first launch shows a language picker, saved and never asked again.
 - Switch at any time with the `VI/EN/中` rail button or inside Settings.
 - **Every** engine status and error message (149 strings) is localised.
 
-### 11. Security
+### 12. Security
 
 - **Authenticode (`WinVerifyTrust`) runs first**, before any PE parsing or read: `PetitPlanet.exe` and `UnityPlayer.dll` are verified **independently** — neither vouches for the other.
 - Accepts the official signatures of **CN (`miHoYo Co.,Ltd.`)** and **Global (`COGNOSPHERE PTE. LTD.`)**, plus standard Unity signatures for `UnityPlayer.dll`.
@@ -97,7 +113,7 @@ Press the **↗** rail button (or the tray menu item) to create a Desktop shortc
 - Runtime `SizeOfImage` is cross-checked against the on-disk PE, process identity is verified through `GetProcessTimes`, `.data` bounds and the `-1` initial value are validated, and writing stops immediately on module reload or an abnormal value.
 - **Three byte patterns** for `targetFrameRate` (one primary, two fallbacks); every pattern must match **exactly once** — multiple matches are refused rather than guessed.
 
-### 12. Configuration & diagnostics
+### 13. Configuration & diagnostics
 
 - **Config**: `<exe folder>\config.ini`, falling back to `%LOCALAPPDATA%\PetitPlanetFpsUnlocker\config.ini` when the exe folder is read-only. Written with atomic `File.Replace` plus a `.bak` backup.
 - **Log**: `%LOCALAPPDATA%\PetitPlanetFpsUnlocker\diagnostics.log`, rotated at 256 KB, **automatically redacting** `%USERPROFILE%` and personal drive paths, never logging launch arguments, and **never touching the network**.
@@ -113,7 +129,7 @@ Press the **↗** rail button (or the tray menu item) to create a Desktop shortc
 | OS | Windows 10 / Windows 11 (64-bit) |
 | Runtime | `.NET Framework 4.8` — built into Windows, **nothing to install** |
 | Privileges | **Administrator** (UAC) — `PetitPlanet.exe` runs elevated and DXGI ETW requires administrative rights |
-| Size | ~780 KB (a single `.exe` with fonts and images embedded) |
+| Size | ~790 KB (a single `.exe` with fonts and images embedded) |
 
 ### Option 1 — Download the prebuilt binary (recommended)
 
@@ -140,14 +156,14 @@ No Visual Studio or .NET SDK required. Windows 10/11 already ships a 64-bit comp
 git clone https://github.com/TunAnh0711/PetitPlanet-Fps-Unlocker.git
 cd PetitPlanet-Fps-Unlocker
 
-# Run the full 65-test offline suite
+# Run the full 67-test offline suite
 powershell -ExecutionPolicy Bypass -File .\scripts\test.ps1
 
 # Build a single .exe with fonts and images embedded
 powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1 -OutputPath "dist\PetitPlanetFpsUnlocker_Unified.exe"
 ```
 
-The result is `dist\PetitPlanetFpsUnlocker_Unified.exe`. Current build: **0 warnings**, **65/65 tests passing**.
+The result is `dist\PetitPlanetFpsUnlocker_Unified.exe`. Current build: **0 warnings**, **67/67 tests passing**.
 
 ---
 
@@ -162,6 +178,7 @@ The result is `dist\PetitPlanetFpsUnlocker_Unified.exe`. Current build: **0 warn
    *Or* start the game through HoYoPlay as usual and let **Auto-Attach** take over.
 7. Enable the **FPS overlay** to see real FPS in game; drag it where you want and press **pin**.
 8. Press **↗** to create a Desktop shortcut.
+9. In **Settings**, assign **hotkeys** for the overlay and its pin to control them in-game.
 
 > If FPS still sits at 60 or exactly at your refresh rate, double-check that **Disable VSync** is on and that the game is actually being driven by the tool.
 
@@ -181,6 +198,8 @@ The result is `dist\PetitPlanetFpsUnlocker_Unified.exe`. Current build: **0 warn
 | `ShowFpsOverlay` | bool | `False` | Enable the overlay |
 | `OverlayX` / `OverlayY` | int | `-1` | Saved overlay position |
 | `OverlayPinned` | bool | `False` | Overlay pinned state |
+| `HotkeyToggleOverlay` | int | `0` | Hotkey to toggle the overlay (`0` = off) |
+| `HotkeyTogglePin` | int | `0` | Hotkey to pin the overlay (`0` = off) |
 | `ProcessPriority` | int | `3` | `0`=Realtime … `5`=Low |
 | `BorderlessWindow` | bool | `False` | `-popupwindow` |
 | `FullscreenMode` | bool | `False` | `-screen-fullscreen 1` |

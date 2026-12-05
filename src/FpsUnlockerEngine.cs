@@ -3392,6 +3392,7 @@ namespace PetitPlanetFpsUnlocker
                 initialUnitySize = unityModuleSize;
                 int lastAppliedFps = -999;
                 bool lastReportedVSyncOff = false;
+                bool lastReportedVSyncUnavailable = false;
                 bool lastReportedPowerSave = false;
                 int lastAppliedPriority = -1;
                 int consecutiveReadErrors = 0;
@@ -3508,10 +3509,13 @@ namespace PetitPlanetFpsUnlocker
 
                     bool wantDisableVSync = DisableVSync || isUnlimited;
                     bool vsyncSupported = session.VSyncLayout != null && session.VSyncLayout.IsValid;
-                    if (vsyncSupported)
-                    {
-                        vsyncController.Apply(_backend, session.ProcessHandle, curBase, curSize, session.VSyncLayout, wantDisableVSync);
-                    }
+
+                    // Apply() reports whether the vSyncCount slot was actually resolved and written (or already 0).
+                    // The UI reports that real outcome instead of merely echoing the user's checkbox.
+                    bool vsyncApplied = vsyncSupported
+                        && vsyncController.Apply(_backend, session.ProcessHandle, curBase, curSize, session.VSyncLayout, wantDisableVSync);
+                    bool vsyncOff = wantDisableVSync && vsyncApplied;
+                    bool vsyncUnavailable = wantDisableVSync && !vsyncApplied;
 
                     byte[] readBuf = new byte[4];
                     int bytesRead;
@@ -3550,14 +3554,15 @@ namespace PetitPlanetFpsUnlocker
                                 if (writeOk && bytesWritten == 4)
                                 {
                                     consecutiveWriteErrors = 0;
-                                    if (lastAppliedFps != desiredFps || lastReportedVSyncOff != (wantDisableVSync && vsyncSupported) || lastReportedPowerSave != isPowerSaveActive)
+                                    if (lastAppliedFps != desiredFps || lastReportedVSyncOff != vsyncOff || lastReportedVSyncUnavailable != vsyncUnavailable || lastReportedPowerSave != isPowerSaveActive)
                                     {
                                         lastAppliedFps = desiredFps;
-                                        lastReportedVSyncOff = wantDisableVSync && vsyncSupported;
+                                        lastReportedVSyncOff = vsyncOff;
+                                        lastReportedVSyncUnavailable = vsyncUnavailable;
                                         lastReportedPowerSave = isPowerSaveActive;
                                         RaiseStatusIfSessionActive(
                                             session.Id,
-                                            FormatUnlockedStatus(desiredFps, isPowerSaveActive, lastReportedVSyncOff, session.FpsRva),
+                                            FormatUnlockedStatus(desiredFps, isPowerSaveActive, lastReportedVSyncOff, lastReportedVSyncUnavailable, session.FpsRva),
                                             false);
                                     }
                                 }
@@ -3604,15 +3609,16 @@ namespace PetitPlanetFpsUnlocker
                                     }
                                 }
                             }
-                            else if (lastAppliedFps != desiredFps || lastReportedVSyncOff != (wantDisableVSync && vsyncSupported) || lastReportedPowerSave != isPowerSaveActive)
+                            else if (lastAppliedFps != desiredFps || lastReportedVSyncOff != vsyncOff || lastReportedVSyncUnavailable != vsyncUnavailable || lastReportedPowerSave != isPowerSaveActive)
                             {
                                 consecutiveWriteErrors = 0;
                                 lastAppliedFps = desiredFps;
-                                lastReportedVSyncOff = wantDisableVSync && vsyncSupported;
+                                lastReportedVSyncOff = vsyncOff;
+                                lastReportedVSyncUnavailable = vsyncUnavailable;
                                 lastReportedPowerSave = isPowerSaveActive;
                                 RaiseStatusIfSessionActive(
                                     session.Id,
-                                    FormatUnlockedStatus(desiredFps, isPowerSaveActive, lastReportedVSyncOff, session.FpsRva),
+                                    FormatUnlockedStatus(desiredFps, isPowerSaveActive, lastReportedVSyncOff, lastReportedVSyncUnavailable, session.FpsRva),
                                     false);
                             }
                         }
@@ -4050,7 +4056,7 @@ namespace PetitPlanetFpsUnlocker
                 _backend.CloseProcessHandle(trackedHandleToClose);
         }
 
-        private static string FormatUnlockedStatus(int effectiveFps, bool isPowerSave, bool vsyncOff, uint fpsRva)
+        internal static string FormatUnlockedStatus(int effectiveFps, bool isPowerSave, bool vsyncOff, bool vsyncUnavailable, uint fpsRva)
         {
             string fpsPart;
             if (isPowerSave)
@@ -4058,24 +4064,30 @@ namespace PetitPlanetFpsUnlocker
                 fpsPart = L10n.T(
                     string.Format("Tiết kiệm điện (nền): {0} FPS", effectiveFps),
                     string.Format("Power Save (background): {0} FPS", effectiveFps),
-                    string.Format(L10n.T("Chế độ tiết kiệm nền: {0} FPS", "Background power save: {0} FPS", "后台省电模式：{0} FPS"), effectiveFps));
+                    string.Format("后台省电模式：{0} FPS", effectiveFps));
             }
             else if (effectiveFps <= 0)
             {
                 fpsPart = L10n.T(
                     "Đã mở khóa: Không giới hạn (Unlimited)",
                     "Unlocked: Unlimited FPS",
-                    L10n.T("Đã mở khóa: không giới hạn (Unlimited)", "Unlocked: unlimited FPS", "已解锁：不限帧 (Unlimited)"));
+                    "已解锁：不限帧 (Unlimited)");
             }
             else
             {
                 fpsPart = L10n.T(
                     string.Format("Đã mở khóa: {0} FPS", effectiveFps),
                     string.Format("Unlocked: {0} FPS", effectiveFps),
-                    string.Format(L10n.T("Đã mở khóa {0} FPS", "Unlocked {0} FPS", "已解锁 {0} FPS"), effectiveFps));
+                    string.Format("已解锁 {0} FPS", effectiveFps));
             }
 
-            string vsyncPart = vsyncOff ? " | VSync OFF" : string.Empty;
+            string vsyncPart;
+            if (vsyncOff)
+                vsyncPart = L10n.T(" | VSync: đã tắt", " | VSync: off", " | VSync：已关闭");
+            else if (vsyncUnavailable)
+                vsyncPart = L10n.T(" | VSync: KHÔNG khả dụng", " | VSync: UNAVAILABLE", " | VSync：不可用");
+            else
+                vsyncPart = string.Empty;
             return string.Format("{0}{1} (UnityPlayer.dll + 0x{2:X})", fpsPart, vsyncPart, fpsRva);
         }
 

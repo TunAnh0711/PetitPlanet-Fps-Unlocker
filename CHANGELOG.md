@@ -4,6 +4,32 @@
 
 > Ghi chú: các mục từ `1.1.0` trở đi được ghi bằng tiếng Việt (ngôn ngữ chính của bản fork này); các mục `1.0.1` / `1.0.0` giữ nguyên tiếng Trung như bản gốc.
 
+## [1.1.1] - 2026-12-05
+
+Bản vá hoàn thiện phần giao diện còn dang dở của 1.1.0: phím tắt toàn cục, ô nhập bo tròn, menu tray đầy đủ và vài lỗi hiển thị.
+
+### Thêm mới (Added)
+- **Phím tắt toàn cục** (`Hotkeys` + `RegisterHotKey`): bật/tắt Overlay và ghim/bỏ ghim ngay khi game đang chạy. Năm lựa chọn `F8` / `F9` / `F10` / `Ctrl + Shift + O` / `Alt + O`, hoặc Tắt. Chỉ những tổ hợp này được chấp nhận từ `config.ini`, nên file cấu hình bị sửa tay không thể đăng ký một phím hệ thống tùy ý. Đăng ký kèm cờ **không lặp**, tự nhả khi đổi cấu hình hoặc thoát, báo trên thanh trạng thái nếu tổ hợp đã bị ứng dụng khác chiếm.
+- **Chọn phím tắt trong Cài đặt**: hàng "Phím tắt: Overlay / Ghim" với hai ô chọn.
+- **Menu tray mở rộng**: ghim/bỏ ghim Overlay, **đặt lại vị trí** Overlay, và **dừng mở khóa / gắn lại** vào game đang chạy mà không cần khởi động lại tool.
+- **`CozyDropdown`**: ô chọn bo tròn vẽ hoàn toàn bằng bảng màu trong game — `ComboBox` gốc luôn tự vẽ khung vuông và bỏ qua `BackColor` khi bật visual styles; danh sách xổ ra dùng tông kem – mật ong.
+- **`CozyField`**: ô nhập số và văn bản được bọc trong khung kem bo tròn thay vì hộp vuông của Win32.
+
+### Sửa lỗi (Fixed)
+- **Overlay**: toạ độ âm (màn hình phụ nằm bên trái/trên màn hình chính) không còn bị coi là "chưa lưu vị trí" — giá trị chưa đặt nay là `int.MinValue` thay cho `-1`.
+- **Overlay**: khi ETW không khởi động được, HUD ghi `ETW LỖI` cạnh dòng mục tiêu thay vì chỉ hiện `--`.
+- **ETW**: dọn handle của phiên cũ khi vòng `ProcessTrace` tự kết thúc, tránh rò rỉ và ghi đè handle khi bật lại overlay.
+- **Thanh trạng thái**: phản ánh đúng kết quả VSync — `VSync: đã tắt` chỉ khi thực sự ghi được, `VSync: KHÔNG khả dụng` khi không định vị được ô nhớ, thay vì lặp lại lựa chọn của người dùng.
+- **Độ phân giải tùy chỉnh**: áp dụng lại tối đa 5 lần sau khi vào game (một số bản build đọc lại cấu hình hiển thị từ registry vài giây sau màn hình tiêu đề).
+- **Đổi ngôn ngữ**: font cũ không còn bị giải phóng khi control vẫn tham chiếu — trước đây có thể làm chữ trên nút/nhãn biến mất.
+- **DPI**: `AutoScaleMode.Dpi` + `AutoScaleDimensions(96,96)` cho cửa sổ chính, Cài đặt và chọn ngôn ngữ; bo góc cửa sổ được áp lại theo DPI thực qua `ApplyRoundedRegion`.
+- **Icon thanh điều hướng**: bánh răng và mũi tên vẽ bằng vector (`NavGlyph`) thay vì glyph `⚙` / `↗` phụ thuộc font hệ thống.
+
+### Công cụ & kiểm thử (Tooling & Tests)
+- **67 bài kiểm thử offline** (thêm `Unified 10–11`): đóng gói/giải mã phím tắt, allowlist cấu hình, toạ độ overlay âm và câu chữ trạng thái VSync.
+- `build.ps1 -ScreenshotBuild`: build không kèm manifest UAC để `--shot` chạy được mà không bị chặn elevation; `--shot` không còn hiện hộp thoại lỗi chặn tiến trình, chỉ ghi log.
+- `DiagLogger.LogException` ghi thêm 3 khung stack đầu — đủ để truy vết lỗi GDI+/WinForms từ `diagnostics.log`.
+
 ## [1.1.0] - 2026-12-05
 
 Bản **Unified Cozy Edition** — gộp toàn bộ tính năng mở khóa FPS, tắt VSync ngoài RAM, Auto-Attach, Power Save, overlay DXGI ETW và giao diện theo hộp thoại trong game vào một công cụ duy nhất.

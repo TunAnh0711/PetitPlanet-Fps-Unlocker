@@ -1,4 +1,5 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -66,7 +67,7 @@ namespace PetitPlanetFpsUnlocker
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
             RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (GraphicsPath path = CozyTheme.CreateRoundedRectPath(rect, _cornerRadius))
+            using (GraphicsPath path = CozyTheme.CreateRoundedRectPath(rect, _cornerRadius * CozyTheme.DpiScale(this)))
             {
                 using (var fill = new SolidBrush(_cardColor))
                     g.FillPath(fill, path);
@@ -212,7 +213,7 @@ namespace PetitPlanetFpsUnlocker
                 : (_pressed ? CozyTheme.PillDarkPressed : (_hovered ? _hoverColor : _fillColor));
 
             RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (GraphicsPath path = CozyTheme.CreateRoundedRectPath(rect, _cornerRadius))
+            using (GraphicsPath path = CozyTheme.CreateRoundedRectPath(rect, _cornerRadius * CozyTheme.DpiScale(this)))
             {
                 using (var fill = new SolidBrush(bg))
                     g.FillPath(fill, path);
@@ -231,9 +232,10 @@ namespace PetitPlanetFpsUnlocker
             {
                 if (hasBadge)
                 {
-                    float badgeD = Math.Min(Height - 10f, 24f);
-                    if (badgeD < 14f) badgeD = Math.Min(Height - 4f, 14f);
-                    float badgeX = 7f;
+                    float bs = CozyTheme.DpiScale(this);
+                    float badgeD = Math.Min(Height - 10f * bs, 24f * bs);
+                    if (badgeD < 14f * bs) badgeD = Math.Min(Height - 4f * bs, 14f * bs);
+                    float badgeX = 7f * bs;
                     float badgeY = (Height - badgeD) / 2f;
 
                     using (var badgeBrush = new SolidBrush(Color.FromArgb(Enabled ? 245 : 190, 239, 220)))
@@ -241,8 +243,8 @@ namespace PetitPlanetFpsUnlocker
 
                     DrawGlyph(g, badgeX, badgeY, badgeD, Enabled ? CozyTheme.InkPrimary : Color.FromArgb(120, 110, 98));
 
-                    float textX = badgeX + badgeD + 6f;
-                    float textW = Width - textX - 10f;
+                    float textX = badgeX + badgeD + 6f * bs;
+                    float textW = Width - textX - 10f * bs;
                     if (textW < 8f) textW = 8f;
 
                     using (var sfNear = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
@@ -260,7 +262,7 @@ namespace PetitPlanetFpsUnlocker
         {
             if (_glyph == PillGlyph.None && _icon != null)
             {
-                int sz = (int)Math.Max(10f, d - 8f);
+                int sz = (int)Math.Max(10f * CozyTheme.DpiScale(this), d - 8f * CozyTheme.DpiScale(this));
                 g.DrawImage(_icon, x + (d - sz) / 2f, y + (d - sz) / 2f, sz, sz);
                 return;
             }
@@ -451,9 +453,14 @@ namespace PetitPlanetFpsUnlocker
             Cursor = Cursors.Hand;
         }
 
+        private float PadPx
+        {
+            get { return 12f * CozyTheme.DpiScale(this); }
+        }
+
         private void UpdateValueFromMouse(int mouseX)
         {
-            int pad = 12;
+            int pad = (int)Math.Round(PadPx);
             int usable = Math.Max(1, Width - pad * 2);
             double ratio = (double)(mouseX - pad) / usable;
             if (ratio < 0.0) ratio = 0.0;
@@ -509,8 +516,9 @@ namespace PetitPlanetFpsUnlocker
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            int pad = 12;
-            float trackH = 9f;
+            float pad = PadPx;
+            float s = CozyTheme.DpiScale(this);
+            float trackH = 9f * s;
             float trackY = (Height - trackH) / 2f;
             float trackW = Math.Max(10f, Width - pad * 2f);
 
@@ -531,7 +539,7 @@ namespace PetitPlanetFpsUnlocker
                     g.FillPath(b, p);
             }
 
-            float thumbD = (_dragging || _hovered) && Enabled ? 22f : 20f;
+            float thumbD = ((_dragging || _hovered) && Enabled ? 22f : 20f) * s;
             float thumbX = pad + fillW - thumbD / 2f;
             float thumbY = (Height - thumbD) / 2f;
 
@@ -541,20 +549,28 @@ namespace PetitPlanetFpsUnlocker
             using (var cream = new SolidBrush(Color.FromArgb(245, 239, 220)))
                 g.FillEllipse(cream, thumbX, thumbY, thumbD, thumbD);
 
-            using (var ring = new Pen(activeColor, 2.6f))
-                g.DrawEllipse(ring, thumbX + 1.3f, thumbY + 1.3f, thumbD - 2.6f, thumbD - 2.6f);
+            using (var ring = new Pen(activeColor, 2.6f * s))
+                g.DrawEllipse(ring, thumbX + 1.3f * s, thumbY + 1.3f * s, thumbD - 2.6f * s, thumbD - 2.6f * s);
         }
     }
 
     /// <summary>
     /// Circular rail navigation button; active state is a cream disc with dark glyph.
     /// </summary>
-    internal sealed class CozyNavButton : Control
+    internal sealed partial class CozyNavButton : Control
     {
         private bool _active;
         private bool _hovered;
         private Image _icon;
         private string _glyph;
+        private NavGlyph _navGlyph;
+
+        /// <summary>Vector icon drawn with the same rounded stroke weight as the other rail buttons.</summary>
+        public NavGlyph NavIcon
+        {
+            get { return _navGlyph; }
+            set { _navGlyph = value; Invalidate(); }
+        }
 
         public bool IsActive
         {
@@ -607,8 +623,12 @@ namespace PetitPlanetFpsUnlocker
 
             if (_icon != null)
             {
-                int sz = 20;
+                int sz = CozyTheme.Scale(20, this);
                 g.DrawImage(_icon, (Width - sz) / 2f, (Height - sz) / 2f, sz, sz);
+            }
+            else if (_navGlyph != NavGlyph.None)
+            {
+                DrawNavGlyph(g, _navGlyph, _active ? CozyTheme.InkPrimary : CozyTheme.InkOnDark);
             }
             else if (!string.IsNullOrEmpty(_glyph))
             {
@@ -619,6 +639,149 @@ namespace PetitPlanetFpsUnlocker
                 {
                     g.DrawString(_glyph, f, b, new RectangleF(0, 0, Width, Height), sf);
                 }
+            }
+        }
+    }
+
+    internal enum NavGlyph
+    {
+        None = 0,
+        Gear = 1,
+        Shortcut = 2
+    }
+
+    internal sealed partial class CozyNavButton
+    {
+        private void DrawNavGlyph(Graphics g, NavGlyph glyph, Color color)
+        {
+            float s = CozyTheme.DpiScale(this);
+            float cx = Width / 2f;
+            float cy = Height / 2f;
+            float r = 9f * s;
+
+            using (var pen = new Pen(color, 2.2f * s))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+
+                if (glyph == NavGlyph.Gear)
+                {
+                    // Eight teeth around a ring, plus the centre hole.
+                    for (int i = 0; i < 8; i++)
+                    {
+                        double a = i * Math.PI / 4.0;
+                        float ca = (float)Math.Cos(a);
+                        float sa = (float)Math.Sin(a);
+                        g.DrawLine(pen, cx + ca * r * 0.72f, cy + sa * r * 0.72f, cx + ca * r, cy + sa * r);
+                    }
+                    g.DrawEllipse(pen, cx - r * 0.72f, cy - r * 0.72f, r * 1.44f, r * 1.44f);
+                    using (var hole = new Pen(color, 1.8f * s))
+                        g.DrawEllipse(hole, cx - r * 0.26f, cy - r * 0.26f, r * 0.52f, r * 0.52f);
+                }
+                else if (glyph == NavGlyph.Shortcut)
+                {
+                    // "Open in new" arrow.
+                    g.DrawLines(pen, new PointF[]
+                    {
+                        new PointF(cx - r * 0.62f, cy + r * 0.62f),
+                        new PointF(cx + r * 0.62f, cy - r * 0.62f)
+                    });
+                    g.DrawLines(pen, new PointF[]
+                    {
+                        new PointF(cx + r * 0.02f, cy - r * 0.62f),
+                        new PointF(cx + r * 0.62f, cy - r * 0.62f),
+                        new PointF(cx + r * 0.62f, cy - r * 0.02f)
+                    });
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Rounded cream field that hosts a native input (ComboBox, NumericUpDown, TextBox) so its
+    /// square Win32 border never shows against the rounded dialog cards. The panel's BackColor
+    /// matches the parent card, so only the rounded fill is visible.
+    /// </summary>
+    internal sealed class CozyField : Panel
+    {
+        private Color _fillColor = CozyTheme.FieldFill;
+        private int _radius = 9;
+
+        public Color FillColor
+        {
+            get { return _fillColor; }
+            set { _fillColor = value; ApplyBackColorToChildren(); Invalidate(); }
+        }
+
+        public CozyField()
+        {
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            BackColor = CozyTheme.CardWhite;
+            Padding = new Padding(9, 4, 9, 4);
+        }
+
+        /// <summary>
+        /// Hosts an input inside a new rounded field sized for it (dimensions in 96-DPI pixels).
+        /// Layout is authored at 96 DPI and scaled once by the form's AutoScaleMode, so this
+        /// method must never apply DPI scaling itself or the field would be scaled twice.
+        /// </summary>
+        public static CozyField Host(Control input, int width96, int height96)
+        {
+            var field = new CozyField();
+            const int padX = 9;
+            const int padY = 4;
+
+            field.Padding = new Padding(padX, padY, padX, padY);
+            field.ClientSize = new Size(width96, height96);
+
+            var textBox = input as TextBoxBase;
+            if (textBox != null)
+                textBox.BorderStyle = BorderStyle.None;
+
+            var numeric = input as NumericUpDown;
+            if (numeric != null)
+            {
+                numeric.BorderStyle = BorderStyle.None;
+                numeric.AutoSize = false;
+            }
+
+            input.BackColor = field._fillColor;
+            input.Location = new Point(padX, padY);
+            input.Size = new Size(Math.Max(8, field.ClientSize.Width - padX * 2), Math.Max(8, field.ClientSize.Height - padY * 2));
+            field.Controls.Add(input);
+            return field;
+        }
+
+        /// <summary>Hosts an input inside a new rounded field placed at the given 96-DPI position.</summary>
+        public static CozyField Host(Control input, int width96, int height96, int x96, int y96)
+        {
+            CozyField field = Host(input, width96, height96);
+            field.Location = new Point(x96, y96);
+            return field;
+        }
+
+        private void ApplyBackColorToChildren()
+        {
+            for (int i = 0; i < Controls.Count; i++)
+                Controls[i].BackColor = _fillColor;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using (GraphicsPath path = CozyTheme.CreateRoundedRectPath(rect, _radius * CozyTheme.DpiScale(this)))
+            {
+                using (var fill = new SolidBrush(_fillColor))
+                    g.FillPath(fill, path);
+                using (var pen = new Pen(CozyTheme.CardBorder, 1f))
+                    g.DrawPath(pen, path);
             }
         }
     }
@@ -760,6 +923,207 @@ namespace PetitPlanetFpsUnlocker
             if (disposing)
                 DisposeFonts();
             base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>
+    /// Rounded cream picker that replaces a native ComboBox: the closed box is drawn entirely with
+    /// the dialog palette (native combos always paint their own square frame and ignore BackColor
+    /// under visual styles), and the choices open in a cream context menu.
+    /// </summary>
+    internal sealed class CozyDropdown : Control
+    {
+        private readonly List<string> _items = new List<string>();
+        private int _selectedIndex = -1;
+        private bool _hovered;
+        private ContextMenuStrip _menu;
+        private Font _menuFont;
+        private int _radius = 9;
+
+        public event EventHandler SelectedIndexChanged;
+
+        public CozyDropdown()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Size = new Size(160, 36);
+            Cursor = Cursors.Hand;
+        }
+
+        public int SelectedIndex
+        {
+            get { return _selectedIndex; }
+            set
+            {
+                int clamped = _items.Count == 0 ? -1 : Math.Max(0, Math.Min(_items.Count - 1, value));
+                if (clamped == _selectedIndex)
+                    return;
+
+                _selectedIndex = clamped;
+                Invalidate();
+                EventHandler handler = SelectedIndexChanged;
+                if (handler != null)
+                    handler(this, EventArgs.Empty);
+            }
+        }
+
+        public string SelectedText
+        {
+            get
+            {
+                return _selectedIndex >= 0 && _selectedIndex < _items.Count ? _items[_selectedIndex] : string.Empty;
+            }
+        }
+
+        public void SetItems(IEnumerable<string> items)
+        {
+            _items.Clear();
+            if (items != null)
+                _items.AddRange(items);
+
+            if (_selectedIndex >= _items.Count)
+                _selectedIndex = _items.Count - 1;
+
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hovered = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hovered = false; Invalidate(); }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && Enabled)
+                ShowMenu();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            float s = CozyTheme.DpiScale(this);
+            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+
+            using (GraphicsPath path = CozyTheme.CreateRoundedRectPath(rect, _radius * s))
+            {
+                using (var fill = new SolidBrush(_hovered && Enabled ? Color.White : CozyTheme.FieldFill))
+                    g.FillPath(fill, path);
+                using (var pen = new Pen(CozyTheme.CardBorder, 1f))
+                    g.DrawPath(pen, path);
+            }
+
+            float chevronRight = Width - 13f * s;
+            float chevronMidY = Height / 2f;
+            using (var pen = new Pen(Enabled ? CozyTheme.InkSecondary : CozyTheme.InkMuted, 1.7f * s))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                g.DrawLines(pen, new PointF[]
+                {
+                    new PointF(chevronRight - 4.5f * s, chevronMidY - 2.2f * s),
+                    new PointF(chevronRight, chevronMidY + 2.4f * s),
+                    new PointF(chevronRight + 4.5f * s, chevronMidY - 2.2f * s)
+                });
+            }
+
+            using (var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            using (var brush = new SolidBrush(Enabled ? CozyTheme.InkPrimary : CozyTheme.InkMuted))
+            {
+                float textLeft = 11f * s;
+                RectangleF textRect = new RectangleF(textLeft, 0, Math.Max(8f, Width - textLeft - 26f * s), Height);
+                g.DrawString(SelectedText, Font, brush, textRect, sf);
+            }
+        }
+
+        private void ShowMenu()
+        {
+            if (_items.Count == 0)
+                return;
+
+            DisposeMenu();
+
+            if (_menuFont == null)
+                _menuFont = CozyTheme.CreateDisplayFont(9.4f);
+
+            var menu = new ContextMenuStrip
+            {
+                ShowImageMargin = false,
+                ShowCheckMargin = true,
+                BackColor = CozyTheme.FieldFill,
+                ForeColor = CozyTheme.InkPrimary,
+                Font = _menuFont,
+                Renderer = new CozyMenuRenderer(),
+                Padding = new Padding(0, 4, 0, 4)
+            };
+
+            for (int i = 0; i < _items.Count; i++)
+            {
+                int index = i;
+                var item = new ToolStripMenuItem(_items[i])
+                {
+                    Checked = i == _selectedIndex,
+                    ForeColor = CozyTheme.InkPrimary
+                };
+                item.Click += delegate { SelectedIndex = index; };
+                menu.Items.Add(item);
+            }
+
+            _menu = menu;
+            menu.Show(this, new Point(0, Height + 2));
+        }
+
+        private void DisposeMenu()
+        {
+            if (_menu == null)
+                return;
+
+            _menu.Dispose();
+            _menu = null;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                DisposeMenu();
+                if (_menuFont != null) { _menuFont.Dispose(); _menuFont = null; }
+            }
+            base.Dispose(disposing);
+        }
+
+        /// <summary>Cream palette for the drop-down list; the stock renderer would paint it white.</summary>
+        private sealed class CozyMenuRenderer : ToolStripProfessionalRenderer
+        {
+            public CozyMenuRenderer() : base(new CozyMenuColors())
+            {
+                RoundedEdges = false;
+            }
+
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+            {
+                // The honey highlight is light, so the stock white "selected" text would vanish.
+                e.TextColor = CozyTheme.InkPrimary;
+                base.OnRenderItemText(e);
+            }
+        }
+
+        private sealed class CozyMenuColors : ProfessionalColorTable
+        {
+            public override Color ToolStripDropDownBackground { get { return CozyTheme.FieldFill; } }
+            public override Color MenuBorder { get { return CozyTheme.CardBorder; } }
+            public override Color MenuItemBorder { get { return CozyTheme.PastelHoney; } }
+            public override Color MenuItemSelected { get { return CozyTheme.PastelHoney; } }
+            public override Color MenuItemSelectedGradientBegin { get { return CozyTheme.PastelHoney; } }
+            public override Color MenuItemSelectedGradientEnd { get { return CozyTheme.PastelHoney; } }
+            public override Color ImageMarginGradientBegin { get { return CozyTheme.FieldFill; } }
+            public override Color ImageMarginGradientMiddle { get { return CozyTheme.FieldFill; } }
+            public override Color ImageMarginGradientEnd { get { return CozyTheme.FieldFill; } }
+            public override Color CheckBackground { get { return CozyTheme.FieldFill; } }
+            public override Color CheckSelectedBackground { get { return CozyTheme.PastelHoney; } }
+            public override Color CheckPressedBackground { get { return CozyTheme.PastelHoney; } }
         }
     }
 }

@@ -23,6 +23,11 @@ namespace PetitPlanetFpsUnlocker
         private readonly FpsUnlockerEngine _engine;
         private readonly Dictionary<int, CozyButton> _presetButtons = new Dictionary<int, CozyButton>();
         private readonly List<Font> _ownedFonts = new List<Font>();
+        private const int WM_HOTKEY = 0x0312;
+        private const int HotkeyIdToggleOverlay = 1;
+        private const int HotkeyIdTogglePin = 2;
+        private const int MaxCustomResAttempts = 5;
+        private int _customResAttempts;
 
         // Left navigation rail
         private Panel _railPanel;
@@ -81,6 +86,9 @@ namespace PetitPlanetFpsUnlocker
         private ToolStripMenuItem _trayOverlayItem;
         private ToolStripMenuItem _traySettingsItem;
         private ToolStripMenuItem _trayShortcutItem;
+        private ToolStripMenuItem _trayOverlayPinItem;
+        private ToolStripMenuItem _trayOverlayResetItem;
+        private ToolStripMenuItem _trayDetachItem;
         private ToolStripMenuItem _trayExitItem;
 
         private Icon _customAppIcon;
@@ -130,6 +138,10 @@ namespace PetitPlanetFpsUnlocker
             _engine.StateChanged += OnEngineStateChanged;
             _engine.GameExited += OnEngineGameExited;
 
+            // Design-time DPI is 96; WinForms rescales the fixed-pixel layout once on load.
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+
             InitializeComponent();
             InitializeTray();
             ApplyLocalizedTexts();
@@ -145,6 +157,10 @@ namespace PetitPlanetFpsUnlocker
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+
+            // Applied after auto-scaling so the radius matches the final window size.
+            CozyTheme.ApplyRoundedRegion(this, 26);
+
             if (SuppressRuntimeTimersForScreenshot)
             {
                 if (_trayIcon != null)
@@ -155,6 +171,8 @@ namespace PetitPlanetFpsUnlocker
             if (_autoAttachTimer != null && _config.AutoAttach)
                 _autoAttachTimer.Start();
             ApplyOverlayEnabledState();
+            ApplyHotkeys();
+            UpdateDetachTrayItem(_engine.State);
         }
 
         private void SyncConfigToEngine()
@@ -182,9 +200,6 @@ namespace PetitPlanetFpsUnlocker
             DoubleBuffered = true;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
             Font = TrackFont(CozyTheme.CreateBodyFont(9.0f));
-
-            using (GraphicsPath formPath = CozyTheme.CreateRoundedRectPath(new Rectangle(0, 0, ClientSize.Width, ClientSize.Height), 26))
-                Region = new Region(formPath);
 
             // =========================================================
             // 1. Slim Left Navigation Rail (inspired by Bento Dashboard)
@@ -214,7 +229,7 @@ namespace PetitPlanetFpsUnlocker
             {
                 Location = new Point(12, 174),
                 IsActive = false,
-                Glyph = "\u2699"
+                NavIcon = NavGlyph.Gear
             };
             _navSettings.Click += OnSettingsClick;
             _railPanel.Controls.Add(_navSettings);
@@ -232,7 +247,7 @@ namespace PetitPlanetFpsUnlocker
             {
                 Location = new Point(12, 286),
                 IsActive = false,
-                Glyph = "\u2197"
+                NavIcon = NavGlyph.Shortcut
             };
             _navShortcut.Click += OnCreateShortcutClick;
             _railPanel.Controls.Add(_navShortcut);
@@ -662,7 +677,7 @@ namespace PetitPlanetFpsUnlocker
             _autoAttachTimer = new System.Windows.Forms.Timer { Interval = 1500 };
             _autoAttachTimer.Tick += OnAutoAttachTimerTick;
 
-            _customResTimer = new System.Windows.Forms.Timer { Interval = 7500 };
+            _customResTimer = new System.Windows.Forms.Timer { Interval = 3000 };
             _customResTimer.Tick += OnCustomResTimerTick;
 
             _overlayTimer = new System.Windows.Forms.Timer { Interval = 250 };
@@ -906,6 +921,15 @@ namespace PetitPlanetFpsUnlocker
             _trayOverlayItem = new ToolStripMenuItem(string.Empty, null, (s, e) => { _cardOverlay.Checked = !_cardOverlay.Checked; });
             _trayMenu.Items.Add(_trayOverlayItem);
 
+            _trayOverlayPinItem = new ToolStripMenuItem(string.Empty, null, OnTrayOverlayPinClick);
+            _trayMenu.Items.Add(_trayOverlayPinItem);
+
+            _trayOverlayResetItem = new ToolStripMenuItem(string.Empty, null, OnTrayOverlayResetClick);
+            _trayMenu.Items.Add(_trayOverlayResetItem);
+
+            _trayDetachItem = new ToolStripMenuItem(string.Empty, null, OnTrayDetachClick);
+            _trayMenu.Items.Add(_trayDetachItem);
+
             _traySettingsItem = new ToolStripMenuItem(string.Empty, null, OnSettingsClick);
             _trayMenu.Items.Add(_traySettingsItem);
 
@@ -928,6 +952,9 @@ namespace PetitPlanetFpsUnlocker
 
         private void ApplyLocalizedTexts()
         {
+            // Fonts are created per language (iCiel Pony for vi/en, a CJK face for zh) and kept
+            // alive until the form is disposed: a Font disposed while a control still references it
+            // leaves that control with a dead HFONT and its text silently stops drawing.
             Text = L10n.T("Petit Planet FPS Unlocker", "Petit Planet FPS Unlocker", "星布谷地 帧率解锁工具");
 
             _lblBrandTitle.Font = TrackFont(CozyTheme.CreateDisplayFont(15.5f));
@@ -997,12 +1024,19 @@ namespace PetitPlanetFpsUnlocker
                 _trayOverlayItem.Text = L10n.T("Overlay đo FPS thật (DXGI)", "Real FPS Overlay (DXGI)", "实时真帧率悬浮窗 (DXGI)");
                 _traySettingsItem.Text = L10n.T("Cài đặt nâng cao...", "Settings...", "高级设置...");
                 _trayShortcutItem.Text = L10n.T("Tạo lối tắt ngoài Desktop", "Create Desktop Shortcut", "创建桌面快捷方式");
+                bool overlayPinned = _config.OverlayPinned;
+                _trayOverlayPinItem.Text = overlayPinned
+                    ? L10n.T("Bỏ ghim Overlay (cho phép kéo)", "Unpin Overlay (allow dragging)", "取消锁定悬浮窗（允许拖动）")
+                    : L10n.T("Ghim Overlay (xuyên chuột)", "Pin Overlay (click-through)", "锁定悬浮窗（鼠标穿透）");
+                _trayOverlayResetItem.Text = L10n.T("Đặt lại vị trí Overlay", "Reset Overlay Position", "重置悬浮窗位置");
                 _trayExitItem.Text = L10n.T("Thoát chương trình", "Exit", "退出程序");
             }
 
             ApplyEngineState(_engine.State);
             SyncTrayCheckStates();
             UpdateBigFpsDisplay();
+            UpdateDetachTrayItem(_engine.State);
+
         }
 
         private void SyncTrayCheckStates()
@@ -1011,6 +1045,7 @@ namespace PetitPlanetFpsUnlocker
             if (_trayVSyncItem != null) _trayVSyncItem.Checked = _config.DisableVSync || _config.UnlimitedFps;
             if (_trayPowerSaveItem != null) _trayPowerSaveItem.Checked = _config.PowerSave;
             if (_trayOverlayItem != null) _trayOverlayItem.Checked = _config.ShowFpsOverlay;
+            if (_trayOverlayPinItem != null) _trayOverlayPinItem.Checked = _config.OverlayPinned;
             if (_navOverlay != null) _navOverlay.IsActive = _config.ShowFpsOverlay;
         }
 
@@ -1156,7 +1191,7 @@ namespace PetitPlanetFpsUnlocker
                     _overlayForm = new FpsOverlayForm();
                     _overlayForm.OverlayChanged += OnOverlayChanged;
 
-                    if (_config.OverlayX >= 0 && _config.OverlayY >= 0)
+                    if (_config.OverlayX != int.MinValue && _config.OverlayY != int.MinValue)
                         _overlayForm.ApplySavedPosition(_config.OverlayX, _config.OverlayY);
                     else
                         _overlayForm.ApplySavedPosition(int.MinValue, int.MinValue);
@@ -1504,6 +1539,8 @@ namespace PetitPlanetFpsUnlocker
                     ApplyLocalizedTexts();
                     RefreshEngineInfo();
                     UpdateOverlayNow();
+                    ApplyOverlayEnabledState();
+                    ApplyHotkeys();
 
                     if (_autoAttachTimer != null)
                     {
@@ -1552,6 +1589,7 @@ namespace PetitPlanetFpsUnlocker
                             ? L10n.T("Đã gắn vào game (Đang chạy)", "Attached · Unlocking Active", "已附加 · 正在实时解锁")
                             : L10n.T("Đang chạy (Chỉnh FPS trực tiếp)", "Running · Adjust Live", "运行中 · 可实时调帧"),
                         backColor: CozyTheme.PillDark);
+                    StartCustomResolutionReapply();
                     break;
 
                 case EngineState.MonitoringError:
@@ -1560,6 +1598,7 @@ namespace PetitPlanetFpsUnlocker
                         buttonText: L10n.T("Game đang chạy (Đã dừng)", "Game Running (Stopped)", "游戏运行中（已停止）"),
                         backColor: CozyTheme.CoralSoft);
                     if (_pollExitTimer != null && !_pollExitTimer.Enabled) _pollExitTimer.Start();
+                    if (_customResTimer != null && _customResTimer.Enabled) _customResTimer.Stop();
                     break;
 
                 case EngineState.Idle:
@@ -1580,6 +1619,8 @@ namespace PetitPlanetFpsUnlocker
                     if (_customResTimer != null && _customResTimer.Enabled) _customResTimer.Stop();
                     break;
             }
+
+            UpdateDetachTrayItem(state);
         }
 
         private void OnPollExitTimerTick(object sender, EventArgs e)
@@ -1588,13 +1629,184 @@ namespace PetitPlanetFpsUnlocker
                 _pollExitTimer.Stop();
         }
 
+        /// <summary>
+        /// Some game builds re-apply their saved display settings from the registry a few seconds
+        /// after the title screen appears, overriding -screen-width/-screen-height. The resize is
+        /// therefore re-applied several times, for both launch and Auto-Attach sessions.
+        /// </summary>
+        private void StartCustomResolutionReapply()
+        {
+            if (_customResTimer == null || !_config.UseCustomResolution || _config.FullscreenMode)
+                return;
+
+            _customResAttempts = 0;
+            _customResTimer.Stop();
+            _customResTimer.Start();
+        }
+
         private void OnCustomResTimerTick(object sender, EventArgs e)
         {
-            if (_customResTimer != null) _customResTimer.Stop();
-            if (!_config.UseCustomResolution || _config.FullscreenMode) return;
+            if (_customResTimer == null)
+                return;
+
+            EngineState state = _engine.State;
+            if (state != EngineState.Monitoring && state != EngineState.Initializing && state != EngineState.Launching)
+            {
+                _customResTimer.Stop();
+                return;
+            }
+
+            if (state != EngineState.Monitoring)
+                return; // still loading; do not burn attempts yet
+
             uint pid = _engine.ActiveProcessId;
-            if (pid != 0)
+            if (pid != 0 && _config.UseCustomResolution && !_config.FullscreenMode)
                 GameDisplayService.TryResizeGameWindow(pid, _config.CustomWidth, _config.CustomHeight);
+
+            if (++_customResAttempts >= MaxCustomResAttempts)
+                _customResTimer.Stop();
+        }
+
+        /// <summary>Tray: stop unlocking while keeping the game alive, or attach again afterwards.</summary>
+        private void OnTrayDetachClick(object sender, EventArgs e)
+        {
+            EngineState state = _engine.State;
+            if (state == EngineState.Monitoring || state == EngineState.Initializing)
+            {
+                uint pid = _engine.ActiveProcessId;
+                if (pid != 0)
+                    _skippedAttachPid = pid; // Auto-Attach must not immediately grab the same process again
+
+                _engine.StopMonitoring();
+                UpdateStatus(
+                    L10n.T("Đã dừng mở khóa — game vẫn chạy, VSync đã được khôi phục.",
+                           "Unlocking stopped — the game keeps running and VSync was restored.",
+                           "已停止解锁 — 游戏继续运行，垂直同步已恢复。"),
+                    isError: false,
+                    isWarning: true);
+                UpdateDetachTrayItem(_engine.State);
+                return;
+            }
+
+            // Re-attach to the game that is still running.
+            _skippedAttachPid = 0;
+            uint runningPid;
+            string runningPath;
+            if (GameLocator.TryFindRunningGame(out runningPid, out runningPath))
+            {
+                TryAttachToDiscoveredGame(runningPid, runningPath);
+                UpdateDetachTrayItem(_engine.State);
+            }
+        }
+
+        private void UpdateDetachTrayItem(EngineState state)
+        {
+            if (_trayDetachItem == null)
+                return;
+
+            bool active = state == EngineState.Monitoring || state == EngineState.Initializing;
+            _trayDetachItem.Enabled = active || _skippedAttachPid != 0;
+            _trayDetachItem.Text = active
+                ? L10n.T("Dừng mở khóa (giữ game chạy)", "Stop unlocking (keep game running)", "停止解锁（游戏保持运行）")
+                : L10n.T("Gắn lại vào game đang chạy", "Re-attach to the running game", "重新附加到运行中的游戏");
+        }
+
+        private void OnTrayOverlayPinClick(object sender, EventArgs e)
+        {
+            bool currentlyPinned = _overlayForm != null && !_overlayForm.IsDisposed && _overlayForm.IsPinned;
+            SetOverlayPinned(!currentlyPinned);
+        }
+
+        private void SetOverlayPinned(bool pinned)
+        {
+            _config.OverlayPinned = pinned;
+            if (_overlayForm != null && !_overlayForm.IsDisposed)
+                _overlayForm.SetPinned(pinned); // raises OverlayChanged, which saves the config
+            else
+                SaveConfigSafely();
+
+            SyncTrayCheckStates();
+            ApplyLocalizedTexts();
+        }
+
+        private void OnTrayOverlayResetClick(object sender, EventArgs e)
+        {
+            if (_overlayForm != null && !_overlayForm.IsDisposed)
+                _overlayForm.ApplySavedPosition(int.MinValue, int.MinValue);
+
+            _config.OverlayX = int.MinValue;
+            _config.OverlayY = int.MinValue;
+            SaveConfigSafely();
+        }
+
+        // -------------------------------------------------------------------
+        // Global hotkeys
+        // -------------------------------------------------------------------
+        private void ApplyHotkeys()
+        {
+            if (!IsHandleCreated || IsDisposed)
+                return;
+
+            NativeMethods.UnregisterHotKey(Handle, HotkeyIdToggleOverlay);
+            NativeMethods.UnregisterHotKey(Handle, HotkeyIdTogglePin);
+
+            string failed = null;
+            if (!TryRegisterHotkey(_config.HotkeyToggleOverlay, HotkeyIdToggleOverlay, ref failed))
+                DiagLogger.LogWarning("Hotkey", "RegisterHotKey failed for overlay toggle.");
+
+            if (!TryRegisterHotkey(_config.HotkeyTogglePin, HotkeyIdTogglePin, ref failed))
+                DiagLogger.LogWarning("Hotkey", "RegisterHotKey failed for pin toggle.");
+
+            if (failed != null)
+                UpdateStatus(failed, isError: false, isWarning: true);
+        }
+
+        private bool TryRegisterHotkey(int code, int id, ref string failedCaption)
+        {
+            uint modifiers;
+            int vk;
+            if (!Hotkeys.TryDecode(code, out modifiers, out vk))
+                return true; // disabled is not a failure
+
+            bool ok = NativeMethods.RegisterHotKey(Handle, id, modifiers | Hotkeys.ModNoRepeat, (uint)vk);
+            if (!ok && failedCaption == null)
+            {
+                failedCaption = L10n.T(
+                    "Phím tắt toàn cục đang bị ứng dụng khác chiếm: ",
+                    "A global hotkey is already taken by another app: ",
+                    "全局快捷键已被其他程序占用：") + Hotkeys.Describe(code);
+            }
+            return ok;
+        }
+
+        private void ReleaseHotkeys()
+        {
+            if (!IsHandleCreated)
+                return;
+
+            NativeMethods.UnregisterHotKey(Handle, HotkeyIdToggleOverlay);
+            NativeMethods.UnregisterHotKey(Handle, HotkeyIdTogglePin);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_HOTKEY)
+            {
+                int id = m.WParam.ToInt32();
+                if (id == HotkeyIdToggleOverlay)
+                {
+                    if (!_loadingUi)
+                        _cardOverlay.Checked = !_cardOverlay.Checked;
+                    return;
+                }
+                if (id == HotkeyIdTogglePin)
+                {
+                    bool currentlyPinned = _overlayForm != null && !_overlayForm.IsDisposed && _overlayForm.IsPinned;
+                    SetOverlayPinned(!currentlyPinned);
+                    return;
+                }
+            }
+            base.WndProc(ref m);
         }
 
         private void OnAutoAttachTimerTick(object sender, EventArgs e)
@@ -1770,12 +1982,6 @@ namespace PetitPlanetFpsUnlocker
 
                 ApplyEngineState(_engine.State);
 
-                if (_config.UseCustomResolution && !_config.FullscreenMode && _customResTimer != null)
-                {
-                    _customResTimer.Stop();
-                    _customResTimer.Start();
-                }
-
                 if (_config.MinimizeOnLaunch)
                     HideToTray(showBalloon: true);
             }
@@ -1919,6 +2125,12 @@ namespace PetitPlanetFpsUnlocker
                 HideToTray(showBalloon: false);
         }
 
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            CozyTheme.ApplyRoundedRegion(this, 26);
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (!_forceExit && e.CloseReason == CloseReason.UserClosing && _config.MinimizeToTrayOnClose)
@@ -1930,6 +2142,7 @@ namespace PetitPlanetFpsUnlocker
 
             CommitPendingFpsInput();
             FlushPendingConfigSave();
+            ReleaseHotkeys();
 
             if (_trayIcon != null) _trayIcon.Visible = false;
             base.OnFormClosing(e);
