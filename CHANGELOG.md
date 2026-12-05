@@ -22,6 +22,8 @@ Bản vá hoàn thiện phần giao diện còn dang dở của 1.1.0: phím t�
 - **Thanh trạng thái**: phản ánh đúng kết quả VSync — `VSync: đã tắt` chỉ khi thực sự ghi được, `VSync: KHÔNG khả dụng` khi không định vị được ô nhớ, thay vì lặp lại lựa chọn của người dùng.
 - **Độ phân giải tùy chỉnh**: áp dụng lại tối đa 5 lần sau khi vào game (một số bản build đọc lại cấu hình hiển thị từ registry vài giây sau màn hình tiêu đề).
 - **Đổi ngôn ngữ**: font cũ không còn bị giải phóng khi control vẫn tham chiếu — trước đây có thể làm chữ trên nút/nhãn biến mất.
+- **Tích lũy font khi đổi ngôn ngữ**: mỗi lần chuyển ngôn ngữ tạo một bộ `Font` mới giữ đến khi thoát. Nay các nhãn dùng **bộ đệm dùng chung** theo (ngôn ngữ, cỡ chữ) — chuyển Vi/En không cấp phát lại gì, Zh chỉ thêm bộ CJK; tổng số font có hạn và được giải phóng khi đóng form.
+- **`AssemblyCompany`**: hiển thị `TunAnh0711` thay vì tên fork gốc trong thuộc tính file.
 - **DPI**: `AutoScaleMode.Dpi` + `AutoScaleDimensions(96,96)` cho cửa sổ chính, Cài đặt và chọn ngôn ngữ; bo góc cửa sổ được áp lại theo DPI thực qua `ApplyRoundedRegion`.
 - **Icon thanh điều hướng**: bánh răng và mũi tên vẽ bằng vector (`NavGlyph`) thay vì glyph `⚙` / `↗` phụ thuộc font hệ thống.
 - **Cài đặt → Ghim Overlay** không có tác dụng khi HUD đang mở: trạng thái ghim chỉ được áp lúc tạo form. Nay `ApplyOverlayEnabledState` đồng bộ cho form đang tồn tại.

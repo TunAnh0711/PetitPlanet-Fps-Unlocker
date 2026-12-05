@@ -226,3 +226,27 @@ sha256      → 7db6b2aa91e7dc7ec4ab01767d9f743751a7a260cfd0cea4fd34012d0315122a
 - `AssemblyCompany` vẫn là `Sakuralwq / PetitPlanetFpsUnlocker` trong khi README/LICENSE ghi công TunAnh0711.
 - Không có test UI: `SettingsForm`, `CozyDropdown`, đăng ký `RegisterHotKey` chưa được bộ test offline phủ.
 
+
+---
+
+## 19. Theo dõi §18: `AssemblyCompany` + tích luỹ font
+
+Hai mục còn lại trong danh sách chờ quyết định của §18 nay đã xử lý theo yêu cầu của chủ repo:
+
+| # | Việc | Vị trí | Kết quả |
+| :-- | :--- | :--- | :--- |
+| 1 | `AssemblyCompany` vẫn ghi "Sakuralwq" | `src/AssemblyInfo.cs` | đổi thành `TunAnh0711`; kiểm tra bằng `VersionInfo.CompanyName` trên cả hai exe trong `dist/` |
+| 2 | Font tích luỹ ~16 `Font` mỗi lần đổi ngôn ngữ | `MainForm.ApplyLocalizedTexts` | thay vì tạo — giải phóng từng vòng, nay dùng **bộ đệm dùng chung** `_localizedFontCache` khoá theo (ngôn ngữ, cỡ chữ): chuyển Vi↔En không cấp phát lại, Zh thêm đúng một bộ CJK, giải phóng khi đóng form |
+
+Vì sao chọn bộ đệm thay vì "tạo mới rồi giải phóng vòng cũ": cả hai biến thể giải phóng giữa phiên đều tái lập lỗi `ArgumentException: Parameter is not valid` trong `Graphics.MeasureString` ← `Label.GetPreferredSizeCore` (bắt đúng tại lần gán `.Text` ngay sau khi dispose, xác nhận bằng marker nhật ký tạm). WinForms giữ tham chiếu font nội bộ vượt qua lần gán `Font` mới của control, nên giải phóng giữa phiên trong form này là không an toàn — bộ đệm có hạn loại bỏ rò rỉ mà không cần giải phóng sớm.
+
+**Đã kiểm chứng:** `_shot.exe --shot` render đủ 4 ảnh, exit code `0`, ảnh `menu_main.png` đầy đủ chữ (không nhãn trống); 67/67 test pass.
+
+```
+build.ps1   → 0 warning, 0 error
+test.ps1    → 67 passed, 0 failed
+exe         → 813.056 B (~794 KB)
+sha256      → f939adf549ade8c8932fec3c76a5906e4c5140b87dc43a3166a1b252f569541e
+```
+
+**Còn lại (chưa xử lý):** trang trí vẽ tay không scale theo DPI; không có test UI; `OverlayCorner` là key chết (giữ để tương thích); `dist/PetitPlanetFpsUnlocker.exe` giờ đã là bản build mới trùng nội dung với `_Unified.exe` — có thể xoá một trong hai nếu muốn.

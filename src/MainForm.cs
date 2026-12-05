@@ -191,6 +191,26 @@ namespace PetitPlanetFpsUnlocker
             return font;
         }
 
+        // Localized label fonts are created once per (language, size) and shared for the whole
+        // form lifetime. Rebuilding Fonts on every language switch used to accumulate GDI+ font
+        // handles, and disposing the previous round mid-session left a control measuring text
+        // with a dead Font (ArgumentException in MeasureString) — WinForms keeps internal
+        // references that outlive the Font assignment. A bounded cache fixes the leak without
+        // any mid-session disposal.
+        private readonly Dictionary<string, Font> _localizedFontCache = new Dictionary<string, Font>(StringComparer.Ordinal);
+
+        private Font GetLocalizedFont(float sizePt)
+        {
+            string key = L10n.CurrentLanguage + "|" + sizePt.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            Font cached;
+            if (!_localizedFontCache.TryGetValue(key, out cached))
+            {
+                cached = CozyTheme.CreateDisplayFont(sizePt);
+                _localizedFontCache[key] = cached;
+            }
+            return cached;
+        }
+
         private void InitializeComponent()
         {
             FormBorderStyle = FormBorderStyle.None;
@@ -952,23 +972,22 @@ namespace PetitPlanetFpsUnlocker
 
         private void ApplyLocalizedTexts()
         {
-            // Fonts are created per language (iCiel Pony for vi/en, a CJK face for zh) and kept
-            // alive until the form is disposed: a Font disposed while a control still references it
-            // leaves that control with a dead HFONT and its text silently stops drawing.
+            // Fonts are created per language (iCiel Pony for vi/en, a CJK face for zh) and come
+            // from a bounded cache shared for the form's lifetime — see _localizedFontCache.
             Text = L10n.T("Petit Planet FPS Unlocker", "Petit Planet FPS Unlocker", "星布谷地 帧率解锁工具");
 
-            _lblBrandTitle.Font = TrackFont(CozyTheme.CreateDisplayFont(15.5f));
-            _lblBrandSub.Font = TrackFont(CozyTheme.CreateDisplayFont(8.4f));
-            _lblFpsHeader.Font = TrackFont(CozyTheme.CreateDisplayFont(9.6f));
-            _lblPathCaption.Font = TrackFont(CozyTheme.CreateDisplayFont(8.4f));
-            _lblPathPill.Font = TrackFont(CozyTheme.CreateDisplayFont(8.2f));
-            _btnAutoDetect.Font = TrackFont(CozyTheme.CreateDisplayFont(8.8f));
-            _btnBrowse.Font = TrackFont(CozyTheme.CreateDisplayFont(8.8f));
-            _btnLaunch.Font = TrackFont(CozyTheme.CreateDisplayFont(9.6f));
-            _lblUnityVer.Font = TrackFont(CozyTheme.CreateDisplayFont(8.4f));
-            _lblFpsRvaBadge.Font = TrackFont(CozyTheme.CreateDisplayFont(8.2f));
-            _lblVSyncRvaBadge.Font = TrackFont(CozyTheme.CreateDisplayFont(8.2f));
-            _lblLiveStatus.Font = TrackFont(CozyTheme.CreateDisplayFont(8.2f));
+            _lblBrandTitle.Font = GetLocalizedFont(15.5f);
+            _lblBrandSub.Font = GetLocalizedFont(8.4f);
+            _lblFpsHeader.Font = GetLocalizedFont(9.6f);
+            _lblPathCaption.Font = GetLocalizedFont(8.4f);
+            _lblPathPill.Font = GetLocalizedFont(8.2f);
+            _btnAutoDetect.Font = GetLocalizedFont(8.8f);
+            _btnBrowse.Font = GetLocalizedFont(8.8f);
+            _btnLaunch.Font = GetLocalizedFont(9.6f);
+            _lblUnityVer.Font = GetLocalizedFont(8.4f);
+            _lblFpsRvaBadge.Font = GetLocalizedFont(8.2f);
+            _lblVSyncRvaBadge.Font = GetLocalizedFont(8.2f);
+            _lblLiveStatus.Font = GetLocalizedFont(8.2f);
 
             _cardUnlimited.RefreshFonts();
             _cardVSync.RefreshFonts();
@@ -2205,6 +2224,10 @@ namespace PetitPlanetFpsUnlocker
                 for (int i = 0; i < _ownedFonts.Count; i++)
                     _ownedFonts[i].Dispose();
                 _ownedFonts.Clear();
+
+                foreach (KeyValuePair<string, Font> cached in _localizedFontCache)
+                    cached.Value.Dispose();
+                _localizedFontCache.Clear();
             }
 
             base.Dispose(disposing);
