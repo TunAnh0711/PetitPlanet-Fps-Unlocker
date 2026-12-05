@@ -39,6 +39,9 @@ Bản vá hoàn thiện phần giao diện còn dang dở của `1.1.0`.
 - **Thanh trạng thái**: `VSync: đã tắt` chỉ hiện khi thực sự ghi được, `VSync: KHÔNG khả dụng` khi không định vị được ô nhớ.
 - **Độ phân giải tùy chỉnh**: áp dụng lại tối đa 5 lần sau khi vào game (một số bản build đọc lại cấu hình hiển thị từ registry sau màn hình tiêu đề).
 - **Đổi ngôn ngữ**: không còn giải phóng font khi control vẫn tham chiếu.
+- **Ghim Overlay trong Cài đặt** không có tác dụng khi HUD đang mở — đã sửa.
+- **Hai hành động dùng chung một phím tắt** để hành động thứ hai im lặng không chạy, kèm thông báo đổ lỗi sai — Cài đặt chặn ngay khi Lưu.
+- **HUD không scale theo DPI** nên nhỏ trên màn 125% / 150% — nay dựng theo DPI màn hình.
 
 ### Kỹ thuật
 

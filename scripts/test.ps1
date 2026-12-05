@@ -29,7 +29,7 @@ try {
         (Join-Path $testDir 'SelfTests.cs') `
         (Join-Path $srcDir 'AssemblyInfo.cs') `
         (Join-Path $srcDir 'L10n.cs') `
-    (Join-Path $srcDir 'Hotkeys.cs') `
+        (Join-Path $srcDir 'Hotkeys.cs') `
         (Join-Path $srcDir 'DiagLogger.cs') `
         (Join-Path $srcDir 'NativeMethods.cs') `
         (Join-Path $srcDir 'GameLocator.cs') `

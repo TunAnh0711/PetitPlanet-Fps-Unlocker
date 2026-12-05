@@ -146,13 +146,14 @@ namespace PetitPlanetFpsUnlocker
             _tglOverlayPin = new CozyToggleSwitch { Location = new Point(310, 120) };
             cardPerf.Controls.Add(_tglOverlayPin);
 
-            // Global hotkeys: two compact pickers on one row.
+            // Global hotkeys: two compact pickers on one row. 140 px fits the widest caption
+            // ("Ctrl + Shift + O") beside the chevron without truncation.
             AddSettingLabel(cardPerf, L10n.T("Phím tắt:", "Hotkeys:", "快捷键:"), 18, 160);
-            AddSettingLabel(cardPerf, L10n.T("Overlay", "Overlay", "悬浮窗"), 100, 160);
-            _ddHotkeyOverlay = CreateCozyDropdown(162, 151, 132);
+            AddSettingLabel(cardPerf, L10n.T("Overlay", "Overlay", "悬浮窗"), 96, 160);
+            _ddHotkeyOverlay = CreateCozyDropdown(154, 151, 140);
             cardPerf.Controls.Add(_ddHotkeyOverlay);
-            AddSettingLabel(cardPerf, L10n.T("Ghim", "Pin", "锁定"), 304, 160);
-            _ddHotkeyPin = CreateCozyDropdown(346, 151, 120);
+            AddSettingLabel(cardPerf, L10n.T("Ghim", "Pin", "锁定"), 302, 160);
+            _ddHotkeyPin = CreateCozyDropdown(346, 151, 140);
             cardPerf.Controls.Add(_ddHotkeyPin);
 
             var lblPrioMini = new Label
@@ -480,12 +481,30 @@ namespace PetitPlanetFpsUnlocker
 
         private void OnSaveClick(object sender, EventArgs e)
         {
+            int hotOverlay = SelectedHotkey(_ddHotkeyOverlay, _hotkeyOverlayCodes);
+            int hotPin = SelectedHotkey(_ddHotkeyPin, _hotkeyPinCodes);
+
+            // Windows registers a hotkey once, so a shared key would leave one action dead.
+            if (Hotkeys.IsConflict(hotOverlay, hotPin))
+            {
+                MessageBox.Show(
+                    this,
+                    L10n.T(
+                        "Hai hành động không được dùng chung một phím: ",
+                        "The two actions cannot share one hotkey: ",
+                        "两个动作不能共用同一个按键：") + Hotkeys.Describe(hotOverlay),
+                    L10n.T("Phím tắt toàn cục", "Global hotkeys", "全局快捷键"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+
             _config.AutoAttach = _tglAutoAttach.Checked;
             _config.OverlayPinned = _tglOverlayPin.Checked;
             _config.BackgroundFps = (int)_numBgFps.Value;
             _config.ProcessPriority = _ddPriority.SelectedIndex >= 0 ? _ddPriority.SelectedIndex : AppConfig.DefaultProcessPriority;
-            _config.HotkeyToggleOverlay = SelectedHotkey(_ddHotkeyOverlay, _hotkeyOverlayCodes);
-            _config.HotkeyTogglePin = SelectedHotkey(_ddHotkeyPin, _hotkeyPinCodes);
+            _config.HotkeyToggleOverlay = hotOverlay;
+            _config.HotkeyTogglePin = hotPin;
             _config.BorderlessWindow = _tglBorderless.Checked;
             _config.FullscreenMode = _tglFullscreen.Checked;
             _config.MonitorIndex = _ddMonitor.SelectedIndex >= 0 ? _ddMonitor.SelectedIndex : 0;

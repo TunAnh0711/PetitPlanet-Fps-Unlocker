@@ -57,6 +57,7 @@ No hooking, no injection. The tool listens to `Present` events from the OS provi
 - Colour thresholds: green at ≥ 95% of target, amber at ≥ 70%, red below that.
 - **Tray menu**: pin/unpin and **reset the overlay position** without opening the main window.
 - If ETW cannot start (no admin rights, session limit), the HUD shows **`ETW ERR`** instead of a bare `--`.
+- The HUD **scales with the monitor DPI**, keeping its physical size on 125% / 150% displays.
 
 ### 5. Auto-Attach
 
@@ -98,6 +99,7 @@ Drive the overlay while the game owns the screen — no Alt-Tab:
 - Registered with `RegisterHotKey` plus the **no-repeat** flag and released cleanly on config change or exit.
 - Only the combinations above are accepted from `config.ini`; a hand-edited file cannot register an arbitrary system-wide key.
 - If another app already owns the combination the tool never steals it — the conflict is reported in the status bar.
+- The two actions **cannot share one hotkey** — Settings blocks it on Save; a hand-edited duplicate in `config.ini` keeps the key on the overlay toggle and is reported in the status bar.
 
 ### 11. Vietnamese / English / 中文
 

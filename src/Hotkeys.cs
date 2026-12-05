@@ -67,6 +67,15 @@ namespace PetitPlanetFpsUnlocker
         }
 
         /// <summary>
+        /// True when both actions resolve to the same enabled key. Windows registers a hotkey
+        /// once, so the second action would silently never fire; callers must reject this up front.
+        /// </summary>
+        public static bool IsConflict(int first, int second)
+        {
+            return first != None && first == second;
+        }
+
+        /// <summary>
         /// Language-neutral key caption such as "F9" or "Ctrl + Shift + O".
         /// Returns null for the disabled value so callers can supply a localised "Off".
         /// </summary>

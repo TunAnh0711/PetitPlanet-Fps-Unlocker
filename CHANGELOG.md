@@ -24,11 +24,17 @@ Bản vá hoàn thiện phần giao diện còn dang dở của 1.1.0: phím t�
 - **Đổi ngôn ngữ**: font cũ không còn bị giải phóng khi control vẫn tham chiếu — trước đây có thể làm chữ trên nút/nhãn biến mất.
 - **DPI**: `AutoScaleMode.Dpi` + `AutoScaleDimensions(96,96)` cho cửa sổ chính, Cài đặt và chọn ngôn ngữ; bo góc cửa sổ được áp lại theo DPI thực qua `ApplyRoundedRegion`.
 - **Icon thanh điều hướng**: bánh răng và mũi tên vẽ bằng vector (`NavGlyph`) thay vì glyph `⚙` / `↗` phụ thuộc font hệ thống.
+- **Cài đặt → Ghim Overlay** không có tác dụng khi HUD đang mở: trạng thái ghim chỉ được áp lúc tạo form. Nay `ApplyOverlayEnabledState` đồng bộ cho form đang tồn tại.
+- **Hai hành động dùng chung một phím tắt**: Windows chỉ đăng ký một lần nên hành động thứ hai im lặng không chạy, và thông báo lại đổ lỗi cho "ứng dụng khác". Cài đặt chặn ngay khi Lưu (`Hotkeys.IsConflict`); `config.ini` sửa tay thành trùng thì giữ phím cho Overlay và báo đúng lý do.
+- **Ô chọn phím tắt quá hẹp**: `Ctrl + Shift + O` (94 px) bị cắt thành `Ctrl + Shift + …` trong ô 120 px. Nới cả hai ô lên 140 px.
+- **Đổi độ phân giải tùy chỉnh giữa phiên**: resize ngay khi Lưu Cài đặt rồi tiếp tục áp lại như sau khi khởi động.
+- **HUD không scale theo DPI**: bitmap luôn 186×78 px vật lý nên nhỏ trên màn 125% / 150%. Nay dựng theo DPI màn hình (`OnHandleCreated` / `OnDpiChanged`), toạ độ và kích thước nút ghim scale theo.
 
 ### Công cụ & kiểm thử (Tooling & Tests)
 - **67 bài kiểm thử offline** (thêm `Unified 10–11`): đóng gói/giải mã phím tắt, allowlist cấu hình, toạ độ overlay âm và câu chữ trạng thái VSync.
 - `build.ps1 -ScreenshotBuild`: build không kèm manifest UAC để `--shot` chạy được mà không bị chặn elevation; `--shot` không còn hiện hộp thoại lỗi chặn tiến trình, chỉ ghi log.
 - `DiagLogger.LogException` ghi thêm 3 khung stack đầu — đủ để truy vết lỗi GDI+/WinForms từ `diagnostics.log`.
+- `--shot` trả exit code `2` khi có ảnh render lỗi, để CI không xuất bản ảnh thiếu.
 
 ## [1.1.0] - 2026-12-05
 

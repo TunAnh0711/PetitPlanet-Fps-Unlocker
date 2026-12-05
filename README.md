@@ -57,6 +57,7 @@ Không hook, không inject. Tool lắng nghe sự kiện `Present` từ provider
 - Màu đổi theo ngưỡng: xanh khi đạt ≥ 95% mục tiêu, vàng khi ≥ 70%, đỏ khi thấp hơn.
 - **Menu tray**: ghim/bỏ ghim và **đặt lại vị trí** overlay mà không cần mở cửa sổ chính.
 - Nếu ETW không khởi động được (thiếu quyền quản trị, hết phiên), HUD ghi rõ **`ETW LỖI`** thay vì chỉ hiện `--`.
+- HUD **scale theo DPI màn hình**, giữ đúng kích thước vật lý trên màn 125% / 150%.
 
 ### 5. Auto-Attach
 
@@ -98,6 +99,7 @@ Bấm nút **↗** trên thanh điều hướng (hoặc menu tray) để tạo s
 - Đăng ký bằng `RegisterHotKey` kèm cờ **không lặp**, nhả sạch khi đổi cấu hình hoặc thoát tool.
 - Chỉ những tổ hợp trong danh sách trên mới được chấp nhận từ `config.ini`; sửa tay file cấu hình cũng không thể đăng ký một phím hệ thống tùy ý.
 - Nếu tổ hợp đã bị ứng dụng khác chiếm, tool **không giành** phím đó mà báo ngay trên thanh trạng thái.
+- Hai hành động **không được dùng chung một phím** — Cài đặt chặn ngay khi Lưu; nếu `config.ini` bị sửa tay thành trùng, tool giữ phím cho Overlay và báo trên thanh trạng thái.
 
 ### 11. Đa ngôn ngữ Việt / English / 中文
 

@@ -29,11 +29,26 @@ namespace PetitPlanetFpsUnlocker
 
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
 
-        private const int OverlayWidth = 186;
-        private const int OverlayHeight = 78;
-        private const int PinButtonSize = 20;
-        private const int PinButtonRight = 8;
-        private const int PinButtonTop = 8;
+        // Design size in 96-DPI pixels. The HUD is rebuilt at the monitor's actual DPI so it keeps
+        // the same physical size on a 125% / 150% display instead of shrinking against the UI.
+        private const int OverlayWidth96 = 186;
+        private const int OverlayHeight96 = 78;
+        private const int PinButtonSize96 = 20;
+        private const int PinButtonRight96 = 8;
+        private const int PinButtonTop96 = 8;
+
+        private float _scale = 1f;
+
+        /// <summary>Converts a 96-DPI design pixel to a device pixel at the current scale.</summary>
+        private int Px(int value96)
+        {
+            return Math.Max(1, (int)Math.Round(value96 * _scale));
+        }
+
+        private float Pxf(float value96)
+        {
+            return value96 * _scale;
+        }
 
         private static readonly Color ColorFpsIdle = Color.FromArgb(201, 191, 166);
         private static readonly Color ColorFpsGood = Color.FromArgb(169, 201, 138);
@@ -123,12 +138,34 @@ namespace PetitPlanetFpsUnlocker
             ShowInTaskbar = false;
             TopMost = true;
             DoubleBuffered = true;
-            Size = new Size(OverlayWidth, OverlayHeight);
             BackColor = Color.Black;
 
             _fontFps = CozyTheme.CreateDisplayFont(26f);
             _fontUnit = CozyTheme.CreateDisplayFont(9.5f);
             _fontTarget = CozyTheme.CreateDisplayFont(9.5f);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+
+            // Device DPI is only reliable once the window exists, so size the HUD here.
+            ApplyScale(CozyTheme.DpiScale(this));
+        }
+
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            ApplyScale(CozyTheme.DpiScale(this));
+        }
+
+        private void ApplyScale(float scale)
+        {
+            if (scale <= 0f || float.IsNaN(scale) || float.IsInfinity(scale))
+                scale = 1f;
+
+            _scale = scale;
+            Size = new Size(Px(OverlayWidth96), Px(OverlayHeight96));
         }
 
         protected override bool ShowWithoutActivation
@@ -180,11 +217,13 @@ namespace PetitPlanetFpsUnlocker
         /// <summary>Restores a previously saved screen position, clamped to the virtual desktop.</summary>
         public void ApplySavedPosition(int x, int y)
         {
+            // The window may not exist yet, so the design width is the closest estimate.
+            int width = Px(OverlayWidth96);
             Rectangle bounds = SystemInformation.VirtualScreen;
-            if (x < bounds.Left - OverlayWidth + 60 || y < bounds.Top ||
-                x > bounds.Right - 60 || y > bounds.Bottom - 24)
+            if (x < bounds.Left - width + Px(60) || y < bounds.Top ||
+                x > bounds.Right - Px(60) || y > bounds.Bottom - Px(24))
             {
-                Location = new Point(bounds.Left + 24, bounds.Top + 24);
+                Location = new Point(bounds.Left + Px(24), bounds.Top + Px(24));
                 return;
             }
 
@@ -226,7 +265,11 @@ namespace PetitPlanetFpsUnlocker
         /// <summary>Composes the HUD onto a 32bpp ARGB bitmap (transparent everywhere except the glyphs).</summary>
         internal Bitmap RenderHudBitmap()
         {
-            var bmp = new Bitmap(OverlayWidth, OverlayHeight, PixelFormat.Format32bppArgb);
+            var bmp = new Bitmap(Px(OverlayWidth96), Px(OverlayHeight96), PixelFormat.Format32bppArgb);
+
+            // Point-sized fonts follow the bitmap resolution, so raise it with the scale.
+            if (_scale != 1f)
+                bmp.SetResolution(96f * _scale, 96f * _scale);
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -242,24 +285,24 @@ namespace PetitPlanetFpsUnlocker
                 bool etwFailed = !_metrics.IsEtwActive && !string.IsNullOrEmpty(_metrics.ErrorMessage);
 
                 SizeF numberSize = g.MeasureString(fpsText, _fontFps);
-                float unitX = 8f + numberSize.Width;
+                float unitX = Pxf(8f) + numberSize.Width;
 
                 // Soft drop shadow keeps the glyphs legible over bright game scenery.
                 using (var shadow = new SolidBrush(Color.FromArgb(135, 0, 0, 0)))
                 {
-                    g.DrawString(fpsText, _fontFps, shadow, 10.4f, 3.4f);
-                    g.DrawString("FPS", _fontUnit, shadow, unitX + 1.6f, 23.4f);
-                    g.DrawString(targetLine, _fontTarget, shadow, 10.4f, 53.4f);
+                    g.DrawString(fpsText, _fontFps, shadow, Pxf(10.4f), Pxf(3.4f));
+                    g.DrawString("FPS", _fontUnit, shadow, unitX + Pxf(1.6f), Pxf(23.4f));
+                    g.DrawString(targetLine, _fontTarget, shadow, Pxf(10.4f), Pxf(53.4f));
                 }
 
                 using (var fpsBrush = new SolidBrush(fpsColor))
-                    g.DrawString(fpsText, _fontFps, fpsBrush, 9f, 2f);
+                    g.DrawString(fpsText, _fontFps, fpsBrush, Pxf(9f), Pxf(2f));
 
                 using (var unitBrush = new SolidBrush(Color.FromArgb(225, ColorTarget)))
-                    g.DrawString("FPS", _fontUnit, unitBrush, unitX, 22f);
+                    g.DrawString("FPS", _fontUnit, unitBrush, unitX, Pxf(22f));
 
                 using (var targetBrush = new SolidBrush(etwFailed ? ColorFpsMid : ColorTarget))
-                    g.DrawString(targetLine, _fontTarget, targetBrush, 9f, 52f);
+                    g.DrawString(targetLine, _fontTarget, targetBrush, Pxf(9f), Pxf(52f));
 
                 DrawPinButton(g);
             }
@@ -277,28 +320,30 @@ namespace PetitPlanetFpsUnlocker
             if (!_metrics.IsEtwActive && !string.IsNullOrEmpty(_metrics.ErrorMessage))
                 line += L10n.T(" · ETW LỖI", " · ETW ERR", " · ETW 错误");
 
-            return line;        }
+            return line;
+        }
 
         private void DrawPinButton(Graphics g)
         {
             if (_pinned)
                 return;
 
-            float x = OverlayWidth - PinButtonRight - PinButtonSize;
-            float y = PinButtonTop;
+            RectangleF pin = PinButtonBounds();
+            if (pin.IsEmpty)
+                return;
 
             using (var b = new SolidBrush(_pinHovered ? ColorPinActive : ColorPinIdle))
-                g.FillEllipse(b, x, y, PinButtonSize, PinButtonSize);
+                g.FillEllipse(b, pin);
 
-            using (var pen = new Pen(CozyTheme.InkPrimary, 1.8f))
+            using (var pen = new Pen(CozyTheme.InkPrimary, Pxf(1.8f)))
             {
                 pen.StartCap = LineCap.Round;
                 pen.EndCap = LineCap.Round;
 
-                float cx = x + PinButtonSize / 2f;
-                float cy = y + PinButtonSize / 2f;
-                g.DrawEllipse(pen, cx - 4.2f, cy - 5.4f, 8.4f, 8.4f);
-                g.DrawLine(pen, cx, cy + 3.0f, cx, cy + 6.6f);
+                float cx = pin.X + pin.Width / 2f;
+                float cy = pin.Y + pin.Height / 2f;
+                g.DrawEllipse(pen, cx - Pxf(4.2f), cy - Pxf(5.4f), Pxf(8.4f), Pxf(8.4f));
+                g.DrawLine(pen, cx, cy + Pxf(3.0f), cx, cy + Pxf(6.6f));
             }
         }
 
@@ -363,8 +408,7 @@ namespace PetitPlanetFpsUnlocker
             if (_pinned)
                 return false;
 
-            var pin = new Rectangle(OverlayWidth - PinButtonRight - PinButtonSize, PinButtonTop, PinButtonSize, PinButtonSize);
-            return pin.Contains(clientPoint);
+            return PinButtonBounds().Contains(clientPoint);
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -417,13 +461,23 @@ namespace PetitPlanetFpsUnlocker
             if (h != null) h(this, EventArgs.Empty);
         }
 
-        private static Point ClampToVirtualScreen(Point p)
+        /// <summary>Pin button hit area in client pixels, or an empty rect while pinned (button hidden).</summary>
+        private RectangleF PinButtonBounds()
+        {
+            if (_pinned)
+                return RectangleF.Empty;
+
+            float size = Pxf(PinButtonSize96);
+            return new RectangleF(Px(OverlayWidth96) - Pxf(PinButtonRight96) - size, Pxf(PinButtonTop96), size, size);
+        }
+
+        private Point ClampToVirtualScreen(Point p)
         {
             Rectangle bounds = SystemInformation.VirtualScreen;
-            int minX = bounds.Left - OverlayWidth + 60;
+            int minX = bounds.Left - Width + Px(60);
             int minY = bounds.Top;
-            int maxX = bounds.Right - 60;
-            int maxY = bounds.Bottom - 24;
+            int maxX = bounds.Right - Px(60);
+            int maxY = bounds.Bottom - Px(24);
 
             if (p.X < minX) p.X = minX;
             if (p.Y < minY) p.Y = minY;

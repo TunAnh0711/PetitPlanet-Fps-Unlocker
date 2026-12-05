@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -13,6 +13,7 @@ namespace PetitPlanetFpsUnlocker
 
         /// <summary>True for `--shot` runs: log errors instead of showing modal dialogs that would block.</summary>
         private static bool _headless;
+        private static int _shotFailures;
 
         [STAThread]
         private static void Main(string[] args)
@@ -29,6 +30,10 @@ namespace PetitPlanetFpsUnlocker
             {
                 _headless = true;
                 RenderUiScreenshots(args[1]);
+
+                // A failed render must fail the run, otherwise CI would publish missing screenshots.
+                if (_shotFailures > 0)
+                    Environment.ExitCode = 2;
                 return;
             }
 
@@ -196,6 +201,7 @@ namespace PetitPlanetFpsUnlocker
             }
             catch (Exception ex)
             {
+                _shotFailures++;
                 DiagLogger.LogException("Shot", "Render " + name, ex);
             }
         }
@@ -228,7 +234,10 @@ namespace PetitPlanetFpsUnlocker
             var ex = e.ExceptionObject as Exception;
             DiagLogger.LogException("App", "AppDomain UnhandledException", ex);
             if (_headless)
+            {
+                Environment.ExitCode = 2;
                 return;
+            }
 
             string msg = ex != null ? ex.Message : "Unknown error";
             MessageBox.Show(

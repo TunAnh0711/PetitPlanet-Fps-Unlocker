@@ -196,3 +196,33 @@ sha256      → ce62746b590c3c3017a0a4551329f212ca3a3fd9c566c24ff5bde0429687b431
 
 - `AutoScaleMode.Dpi` + `AutoScaleDimensions(96,96)`: layout viết ở 96 DPI, WinForms scale **một lần** khi load — nên `CozyField.Host` **không** được tự nhân DPI (sẽ scale hai lần).
 - `dist/PetitPlanetFpsUnlocker.exe` (93 KB) là artifact cũ từ trước khi đổi tên sang `_Unified`, không còn được build ra; có thể xoá tay.
+
+---
+
+## 18. Sửa các lỗi tồn đọng (sau khi rà lại code)
+
+| # | Lỗi | Vị trí | Sửa |
+| :-- | :--- | :--- | :--- |
+| 1 | "Ghim Overlay" trong Cài đặt không có tác dụng khi HUD đang mở | `ApplyOverlayEnabledState` chỉ gọi `SetPinned` lúc tạo form | đồng bộ ghim cho form đang tồn tại |
+| 2 | Gán trùng phím cho Overlay + Ghim → hành động thứ hai im lặng chết, thông báo lại đổ cho "ứng dụng khác" | `ApplyHotkeys` | thêm `Hotkeys.IsConflict`; Cài đặt chặn ngay khi Lưu, `config.ini` sửa tay thì giữ phím cho Overlay + báo đúng lý do |
+| 3 | Ô chọn phím "Ghim" (120 px) cắt `Ctrl + Shift + O` thành `Ctrl + Shift + …` | `SettingsForm` | nới cả hai ô lên 140 px, dời nhãn |
+| 4 | Đổi độ phân giải trong Cài đặt lúc game đang chạy thì không resize | `StartCustomResolutionReapply` chỉ chạy khi đổi state | resize ngay khi Lưu, rồi tiếp tục áp lại |
+| 5 | HUD luôn 186×78 px vật lý → nhỏ trên màn 125/150% | `FpsOverlayForm` | dựng bitmap theo DPI (`OnHandleCreated`/`OnDpiChanged`), `SetResolution` để font theo scale |
+| 6 | `--shot` luôn exit 0 dù render lỗi | `Program.CaptureForm` | exit code `2` |
+
+**Đã kiểm chứng bằng render thật:** HUD ép scale 150% → `279×117`, bố cục nguyên vẹn; `Ctrl + Shift + O` hiện đủ trong cả hai ô; scale 100% cho ảnh trùng khớp ảnh cũ.
+
+```
+build.ps1   → 0 warning, 0 error
+test.ps1    → 67 passed, 0 failed   (Unified 10 thêm 6 assert cho IsConflict)
+exe         → 812.544 B (~793 KB)
+sha256      → 7db6b2aa91e7dc7ec4ab01767d9f743751a7a260cfd0cea4fd34012d0315122a
+```
+
+**Còn lại (không sửa trong lượt này, cần quyết định của chủ repo):**
+- Trang trí vẽ tay (logo header, badge, icon trong card) dùng toạ độ cứng: ở DPI cao layout đã scale nhưng chi tiết này giữ nguyên — chỉ lệch tỉ lệ, không vỡ.
+- Font tích luỹ ~16 lần mỗi lần đổi ngôn ngữ, giải phóng khi thoát — đánh đổi có chủ ý (giải phóng sớm từng làm chữ biến mất).
+- `OverlayCorner` là key chết, giữ để tương thích ngược.
+- `AssemblyCompany` vẫn là `Sakuralwq / PetitPlanetFpsUnlocker` trong khi README/LICENSE ghi công TunAnh0711.
+- Không có test UI: `SettingsForm`, `CozyDropdown`, đăng ký `RegisterHotKey` chưa được bộ test offline phủ.
+

@@ -4323,6 +4323,14 @@ namespace PetitPlanetFpsUnlocker.Tests
             AssertEqual(Hotkeys.None, Hotkeys.Normalize(arbitrary), "Unknown hotkey normalizes to disabled");
             AssertEqual(Hotkeys.F8, Hotkeys.Normalize(Hotkeys.F8), "Known hotkey survives normalization");
 
+            // Two actions sharing one key would leave the second action dead: Windows registers once.
+            Assert(Hotkeys.IsConflict(Hotkeys.F9, Hotkeys.F9), "Same key on both actions must be a conflict");
+            Assert(Hotkeys.IsConflict(Hotkeys.CtrlShiftO, Hotkeys.CtrlShiftO), "Same chord on both actions must be a conflict");
+            Assert(!Hotkeys.IsConflict(Hotkeys.F8, Hotkeys.F9), "Different keys are not a conflict");
+            Assert(!Hotkeys.IsConflict(Hotkeys.None, Hotkeys.None), "Both disabled is not a conflict");
+            Assert(!Hotkeys.IsConflict(Hotkeys.F10, Hotkeys.None), "Disabled pin hotkey never conflicts");
+            Assert(!Hotkeys.IsConflict(Hotkeys.None, Hotkeys.F10), "Disabled overlay hotkey never conflicts");
+
             string tempDir = Path.Combine(Path.GetTempPath(), "pp_hotkey_cfg_" + Guid.NewGuid().ToString("N"));
             try
             {

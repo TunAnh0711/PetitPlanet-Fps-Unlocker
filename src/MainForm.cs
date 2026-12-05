@@ -1199,6 +1199,11 @@ namespace PetitPlanetFpsUnlocker
                     _overlayForm.SetPinned(_config.OverlayPinned);
                 }
 
+                // Settings can change the pin state while the HUD already exists. The tray and hotkey
+                // paths call SetPinned directly, so this is where the rest of the UI catches up.
+                if (_overlayForm.IsPinned != _config.OverlayPinned)
+                    _overlayForm.SetPinned(_config.OverlayPinned);
+
                 UpdateOverlayNow();
                 if (!_overlayForm.Visible)
                     _overlayForm.Show();
@@ -1542,6 +1547,10 @@ namespace PetitPlanetFpsUnlocker
                     ApplyOverlayEnabledState();
                     ApplyHotkeys();
 
+                    // Resolution changed mid-session: resize now, then keep re-applying like after a launch.
+                    if (StartCustomResolutionReapply() && _engine.State == EngineState.Monitoring)
+                        ApplyCustomResolutionNow();
+
                     if (_autoAttachTimer != null)
                     {
                         if (_config.AutoAttach && !_autoAttachTimer.Enabled) _autoAttachTimer.Start();
@@ -1634,14 +1643,22 @@ namespace PetitPlanetFpsUnlocker
         /// after the title screen appears, overriding -screen-width/-screen-height. The resize is
         /// therefore re-applied several times, for both launch and Auto-Attach sessions.
         /// </summary>
-        private void StartCustomResolutionReapply()
+        private bool StartCustomResolutionReapply()
         {
             if (_customResTimer == null || !_config.UseCustomResolution || _config.FullscreenMode)
-                return;
+                return false;
 
             _customResAttempts = 0;
             _customResTimer.Stop();
             _customResTimer.Start();
+            return true;
+        }
+
+        private void ApplyCustomResolutionNow()
+        {
+            uint pid = _engine.ActiveProcessId;
+            if (pid != 0 && _config.UseCustomResolution && !_config.FullscreenMode)
+                GameDisplayService.TryResizeGameWindow(pid, _config.CustomWidth, _config.CustomHeight);
         }
 
         private void OnCustomResTimerTick(object sender, EventArgs e)
@@ -1659,9 +1676,7 @@ namespace PetitPlanetFpsUnlocker
             if (state != EngineState.Monitoring)
                 return; // still loading; do not burn attempts yet
 
-            uint pid = _engine.ActiveProcessId;
-            if (pid != 0 && _config.UseCustomResolution && !_config.FullscreenMode)
-                GameDisplayService.TryResizeGameWindow(pid, _config.CustomWidth, _config.CustomHeight);
+            ApplyCustomResolutionNow();
 
             if (++_customResAttempts >= MaxCustomResAttempts)
                 _customResTimer.Stop();
@@ -1750,18 +1765,32 @@ namespace PetitPlanetFpsUnlocker
             NativeMethods.UnregisterHotKey(Handle, HotkeyIdToggleOverlay);
             NativeMethods.UnregisterHotKey(Handle, HotkeyIdTogglePin);
 
-            string failed = null;
-            if (!TryRegisterHotkey(_config.HotkeyToggleOverlay, HotkeyIdToggleOverlay, ref failed))
+            int overlayCode = Hotkeys.Normalize(_config.HotkeyToggleOverlay);
+            int pinCode = Hotkeys.Normalize(_config.HotkeyTogglePin);
+            var problems = new List<string>();
+
+            if (!TryRegisterHotkey(overlayCode, HotkeyIdToggleOverlay, problems))
                 DiagLogger.LogWarning("Hotkey", "RegisterHotKey failed for overlay toggle.");
 
-            if (!TryRegisterHotkey(_config.HotkeyTogglePin, HotkeyIdTogglePin, ref failed))
+            if (Hotkeys.IsConflict(overlayCode, pinCode))
+            {
+                // Windows registers a key once, so the second registration would fail exactly like
+                // "taken by another app". Keep the key on the overlay toggle and say what happened.
+                problems.Add(L10n.T(
+                    "Hai hành động dùng chung một phím — chỉ giữ phím cho Overlay: ",
+                    "Both actions shared one key — kept it on the overlay toggle: ",
+                    "两个动作共用了同一个按键 — 已仅保留给悬浮窗开关：") + Hotkeys.Describe(overlayCode));
+            }
+            else if (!TryRegisterHotkey(pinCode, HotkeyIdTogglePin, problems))
+            {
                 DiagLogger.LogWarning("Hotkey", "RegisterHotKey failed for pin toggle.");
+            }
 
-            if (failed != null)
-                UpdateStatus(failed, isError: false, isWarning: true);
+            if (problems.Count > 0)
+                UpdateStatus(string.Join(" · ", problems.ToArray()), isError: false, isWarning: true);
         }
 
-        private bool TryRegisterHotkey(int code, int id, ref string failedCaption)
+        private bool TryRegisterHotkey(int code, int id, List<string> problems)
         {
             uint modifiers;
             int vk;
@@ -1769,12 +1798,12 @@ namespace PetitPlanetFpsUnlocker
                 return true; // disabled is not a failure
 
             bool ok = NativeMethods.RegisterHotKey(Handle, id, modifiers | Hotkeys.ModNoRepeat, (uint)vk);
-            if (!ok && failedCaption == null)
+            if (!ok)
             {
-                failedCaption = L10n.T(
-                    "Phím tắt toàn cục đang bị ứng dụng khác chiếm: ",
-                    "A global hotkey is already taken by another app: ",
-                    "全局快捷键已被其他程序占用：") + Hotkeys.Describe(code);
+                problems.Add(L10n.T(
+                    "Phím tắt đang bị ứng dụng khác chiếm: ",
+                    "A hotkey is already taken by another app: ",
+                    "快捷键已被其他程序占用：") + Hotkeys.Describe(code));
             }
             return ok;
         }
