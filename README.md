@@ -33,14 +33,14 @@ Mở khóa FPS cho **Petit Planet (星布谷地)** trên Windows — bản Globa
 ## Cài đặt
 
 - **Windows 10/11 64-bit**, quyền Administrator, .NET Framework 4.8 (có sẵn) — một file `.exe` duy nhất.
-- Tải `PetitPlanetFpsUnlocker_Unified.exe` + `.sha256` từ **Releases**, đối chiếu hash rồi chạy:
+- Tải `PetitPlanetFpsUnlocker.exe` + `.sha256` từ **Releases**, đối chiếu hash rồi chạy:
 
 ```powershell
-(Get-FileHash .\PetitPlanetFpsUnlocker_Unified.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-Get-Content .\PetitPlanetFpsUnlocker_Unified.exe.sha256
+(Get-FileHash .\PetitPlanetFpsUnlocker.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+Get-Content .\PetitPlanetFpsUnlocker.exe.sha256
 ```
 
-- Tự build: `powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1` — không cần Visual Studio. 67/67 test offline: `.\scripts\test.ps1`.
+- Tự build: `powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1` — không cần Visual Studio. 73/73 test offline: `.\scripts\test.ps1`.
 
 ## Sử dụng
 

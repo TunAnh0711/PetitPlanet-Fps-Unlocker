@@ -78,6 +78,8 @@ namespace PetitPlanetFpsUnlocker
                         g.DrawPath(pen, path);
                 }
             }
+
+            base.OnPaint(e);
         }
     }
 
@@ -252,8 +254,9 @@ namespace PetitPlanetFpsUnlocker
                 }
                 else
                 {
+                    float pad = 6f * CozyTheme.DpiScale(this);
                     using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                        g.DrawString(Text, Font, brush, new RectangleF(6f, 0f, Width - 12f, Height), sfCenter);
+                        g.DrawString(Text, Font, brush, new RectangleF(pad, 0f, Math.Max(0f, Width - pad * 2f), Height), sfCenter);
                 }
             }
         }
@@ -379,23 +382,26 @@ namespace PetitPlanetFpsUnlocker
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            RectangleF trackRect = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
+            float s = CozyTheme.DpiScale(this);
+            float trackInset = 1f * s;
+            RectangleF trackRect = new RectangleF(trackInset, trackInset, Math.Max(2f, Width - trackInset * 2f), Math.Max(2f, Height - trackInset * 2f));
             Color trackColor = !Enabled
                 ? Color.FromArgb(196, 186, 162)
                 : (_checked ? (_hovered ? CozyTheme.PillDarkHover : _onColor) : CozyTheme.ToggleOffTrack);
 
-            using (GraphicsPath path = CozyTheme.CreateRoundedRectPath(trackRect, (Height - 2f) / 2f))
+            using (GraphicsPath path = CozyTheme.CreateRoundedRectPath(trackRect, trackRect.Height / 2f))
             using (var brush = new SolidBrush(trackColor))
             {
                 g.FillPath(brush, path);
             }
 
-            float knobSize = Height - 7f;
-            float knobX = _checked ? (Width - knobSize - 3.5f) : 3.5f;
-            float knobY = 3.5f;
+            float knobPad = 3.5f * s;
+            float knobSize = Math.Max(4f, Height - knobPad * 2f);
+            float knobX = _checked ? (Width - knobSize - knobPad) : knobPad;
+            float knobY = (Height - knobSize) / 2f;
 
             using (var shadow = new SolidBrush(Color.FromArgb(30, 40, 32, 24)))
-                g.FillEllipse(shadow, knobX, knobY + 1f, knobSize, knobSize);
+                g.FillEllipse(shadow, knobX, knobY + 1f * s, knobSize, knobSize);
 
             using (var knobBrush = new SolidBrush(_checked ? Color.FromArgb(245, 239, 220) : Color.FromArgb(252, 250, 242)))
                 g.FillEllipse(knobBrush, knobX, knobY, knobSize, knobSize);
@@ -544,7 +550,7 @@ namespace PetitPlanetFpsUnlocker
             float thumbY = (Height - thumbD) / 2f;
 
             using (var shadow = new SolidBrush(Color.FromArgb(38, 60, 48, 36)))
-                g.FillEllipse(shadow, thumbX, thumbY + 1.5f, thumbD, thumbD);
+                g.FillEllipse(shadow, thumbX, thumbY + 1.5f * s, thumbD, thumbD);
 
             using (var cream = new SolidBrush(Color.FromArgb(245, 239, 220)))
                 g.FillEllipse(cream, thumbX, thumbY, thumbD, thumbD);
@@ -609,7 +615,8 @@ namespace PetitPlanetFpsUnlocker
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-            RectangleF circle = new RectangleF(2f, 2f, Width - 4f, Height - 4f);
+            float circleInset = 2f * CozyTheme.DpiScale(this);
+            RectangleF circle = new RectangleF(circleInset, circleInset, Math.Max(2f, Width - circleInset * 2f), Math.Max(2f, Height - circleInset * 2f));
             if (_active)
             {
                 using (var b = new SolidBrush(Color.FromArgb(241, 235, 215)))
@@ -787,6 +794,43 @@ namespace PetitPlanetFpsUnlocker
     }
 
     /// <summary>
+    /// Deterministic DPI-scaled layout geometry for <see cref="CozyToggleCard"/>.
+    /// </summary>
+    internal sealed class CozyToggleCardLayout
+    {
+        public float DpiScale { get; private set; }
+        public int ToggleInset { get; private set; }
+        public Point ToggleLocation { get; private set; }
+        public RectangleF BadgeIconRect { get; private set; }
+        public RectangleF TitleRect { get; private set; }
+        public RectangleF SubtitleRect { get; private set; }
+
+        public static CozyToggleCardLayout Compute(float dpiScale, int width, int height, int toggleWidth, bool hasBadge)
+        {
+            float s = (dpiScale <= 0f || float.IsNaN(dpiScale) || float.IsInfinity(dpiScale)) ? 1f : dpiScale;
+            int inset = (int)Math.Round(14f * s);
+            Point toggleLocation = new Point(width - toggleWidth - inset, inset);
+            RectangleF badgeRect = hasBadge
+                ? new RectangleF(13f * s, 12f * s, 22f * s, 22f * s)
+                : RectangleF.Empty;
+            float leftX = hasBadge ? (41f * s) : (14f * s);
+            float titleW = Math.Max(0f, width - leftX - 62f * s);
+            RectangleF titleRect = new RectangleF(leftX, 13f * s, titleW, 24f * s);
+            RectangleF subRect = new RectangleF(14f * s, 42f * s, Math.Max(0f, width - 28f * s), Math.Max(0f, height - 48f * s));
+
+            return new CozyToggleCardLayout
+            {
+                DpiScale = s,
+                ToggleInset = inset,
+                ToggleLocation = toggleLocation,
+                BadgeIconRect = badgeRect,
+                TitleRect = titleRect,
+                SubtitleRect = subRect
+            };
+        }
+    }
+
+    /// <summary>
     /// Clickable cream mini-card with title, subtitle, optional badge icon and a toggle switch.
     /// </summary>
     internal sealed class CozyToggleCard : CozyCard
@@ -850,6 +894,7 @@ namespace PetitPlanetFpsUnlocker
                 EventHandler h = CheckedChanged;
                 if (h != null) h(this, EventArgs.Empty);
             };
+            _toggle.Resize += delegate { PositionToggle(); };
             Controls.Add(_toggle);
             RefreshFonts();
         }
@@ -862,13 +907,27 @@ namespace PetitPlanetFpsUnlocker
             Invalidate();
         }
 
+        private void PositionToggle()
+        {
+            if (_toggle == null)
+                return;
+
+            CozyToggleCardLayout layout = CozyToggleCardLayout.Compute(
+                CozyTheme.DpiScale(this), Width, Height, _toggle.Width, _badgeIcon != null);
+            if (_toggle.Location != layout.ToggleLocation)
+                _toggle.Location = layout.ToggleLocation;
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            if (_toggle != null)
-            {
-                _toggle.Location = new Point(Width - _toggle.Width - 14, 14);
-            }
+            PositionToggle();
+        }
+
+        protected override void OnLayout(LayoutEventArgs levent)
+        {
+            base.OnLayout(levent);
+            PositionToggle();
         }
 
         protected override void OnClick(EventArgs e)
@@ -886,28 +945,29 @@ namespace PetitPlanetFpsUnlocker
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
 
-            int leftX = 14;
-            if (_badgeIcon != null)
+            CozyToggleCardLayout layout = CozyToggleCardLayout.Compute(
+                CozyTheme.DpiScale(this), Width, Height, _toggle != null ? _toggle.Width : 0, _badgeIcon != null);
+
+            if (_badgeIcon != null && layout.BadgeIconRect.Width > 0f && layout.BadgeIconRect.Height > 0f)
             {
-                g.DrawImage(_badgeIcon, 13, 12, 22, 22);
-                leftX = 41;
+                g.DrawImage(_badgeIcon, layout.BadgeIconRect);
             }
 
-            if (_titleFont != null)
+            if (_titleFont != null && layout.TitleRect.Width > 0f && layout.TitleRect.Height > 0f)
             {
                 using (var tb = new SolidBrush(_titleColor))
+                using (var sfTitle = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                 {
-                    g.DrawString(_title, _titleFont, tb, new RectangleF(leftX, 13f, Width - leftX - 62f, 24f),
-                        new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
+                    g.DrawString(_title, _titleFont, tb, layout.TitleRect, sfTitle);
                 }
             }
 
-            if (_subFont != null && !string.IsNullOrEmpty(_subtitle))
+            if (_subFont != null && !string.IsNullOrEmpty(_subtitle) && layout.SubtitleRect.Width > 0f && layout.SubtitleRect.Height > 0f)
             {
                 using (var sb = new SolidBrush(_subColor))
+                using (var sfSub = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter })
                 {
-                    g.DrawString(_subtitle, _subFont, sb, new RectangleF(14f, 42f, Width - 28f, Height - 48f),
-                        new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter });
+                    g.DrawString(_subtitle, _subFont, sb, layout.SubtitleRect, sfSub);
                 }
             }
         }

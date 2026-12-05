@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Windows.Forms;
 
 namespace PetitPlanetFpsUnlocker.Tests
 {
@@ -109,9 +113,18 @@ namespace PetitPlanetFpsUnlocker.Tests
                 RunTest("[Unified 09] FpsFrameTracker real-FPS / frametime / 1% low & overlay config", TestUnifiedFpsFrameTrackerAndOverlayConfig);
                 RunTest("[Unified 10] Global hotkey packing, captions, and config allowlist", TestUnifiedHotkeyPackingAndConfig);
                 RunTest("[Unified 11] VSync status wording (off / unavailable) and overlay coordinate round-trip", TestUnifiedStatusWordingAndOverlayCoords);
+
+                // Round 2 UI, Win32 Hotkey, OverlayCorner Cleanup & DPI Scaling Tests
+                RunTest("[R2-01 UI] SettingsForm load, display toggle mutual exclusion, save, LanguageChanged & Dispose", TestSettingsFormLifecycleAndMutualExclusion);
+                RunTest("[R2-02 UI] CozyDropdown items, SelectedIndex clamping, events, DrawToBitmap & Dispose", TestCozyDropdownBehaviorAndRendering);
+                RunTest("[R2-03 Win32/UI] RegisterHotKey/UnregisterHotKey lifecycle, WM_HOTKEY & MainForm hotkeys", TestGlobalHotkeyWin32AndMainFormLifecycle);
+                RunTest("[R2-04 Config] Legacy OverlayCorner removed from Save and silently ignored on Load", TestLegacyOverlayCornerCleanup);
+                RunTest("[R2-05 DPI] MainFormDecorLayout & CozyToggleCardLayout scaling at 100%, 125%, 150% DPI", TestMainFormAndToggleCardDpiScaling);
+                RunTest("[R2-06 UI/DPI] MainForm _numFps CozyField hosting & FpsOverlayForm scaled HUD rendering", TestMainFormFpsFieldAndOverlayScaledRender);
             }
             finally
             {
+                CozyTheme.CleanupTempFonts();
                 DiagLogger.SetLogFilePathForTesting(null);
                 TryDeleteDirectory(testLogDir);
             }
@@ -4259,7 +4272,7 @@ namespace PetitPlanetFpsUnlocker.Tests
             FpsMetrics stale = tracker.GetMetrics(t + freq * 2L);
             Assert(!stale.HasRecentFrames, "Stale tracker must clear HasRecentFrames");
 
-            // Config round-trip for ShowFpsOverlay & OverlayCorner
+            // Config round-trip for ShowFpsOverlay (OverlayCorner removed in v1.3.2; legacy lines silently ignored)
             string tempDir = Path.Combine(Path.GetTempPath(), "pp_overlay_cfg_" + Guid.NewGuid().ToString("N"));
             try
             {
@@ -4267,16 +4280,20 @@ namespace PetitPlanetFpsUnlocker.Tests
                 string cfgPath = Path.Combine(tempDir, "config.ini");
                 var cfg = new AppConfig
                 {
-                    ShowFpsOverlay = true,
-                    OverlayCorner = 2
+                    ShowFpsOverlay = true
                 };
                 string err;
                 Assert(cfg.Save(cfgPath, out err), "Save overlay config failed: " + err);
+                string savedText = File.ReadAllText(cfgPath, Encoding.UTF8);
+                Assert(savedText.IndexOf("OverlayCorner", StringComparison.OrdinalIgnoreCase) < 0,
+                    "AppConfig.Save must not write removed OverlayCorner key");
+
+                // Legacy config.ini carrying OverlayCorner=2 must load cleanly with warning == null
+                File.AppendAllText(cfgPath, "OverlayCorner=2\r\n", Encoding.UTF8);
                 string warn;
                 AppConfig loaded = AppConfig.Load(cfgPath, out warn);
                 Assert(warn == null, "Overlay config load warning: " + warn);
                 AssertEqual(true, loaded.ShowFpsOverlay, "ShowFpsOverlay round-trip");
-                AssertEqual(2, loaded.OverlayCorner, "OverlayCorner round-trip");
             }
             finally
             {
@@ -4409,6 +4426,1051 @@ namespace PetitPlanetFpsUnlocker.Tests
             {
                 TryDeleteDirectory(tempDir);
             }
+        }
+
+        // =====================================================================
+        // Round 2 UI, Win32 Hotkey, Legacy OverlayCorner & DPI Scaling Tests
+        // =====================================================================
+
+        private const int WmHotkeyMessage = 0x0312;
+        private const int ErrorHotkeyAlreadyRegistered = 1409;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessageW(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        private sealed class HotkeyProbeForm : Form
+        {
+            public int ReceivedCount;
+            public int LastHotkeyId;
+
+            public HotkeyProbeForm()
+            {
+                FormBorderStyle = FormBorderStyle.None;
+                StartPosition = FormStartPosition.Manual;
+                Location = new Point(-32000, -32000);
+                Size = new Size(16, 16);
+                ShowInTaskbar = false;
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == WmHotkeyMessage)
+                {
+                    ReceivedCount++;
+                    LastHotkeyId = m.WParam.ToInt32();
+                    return;
+                }
+                base.WndProc(ref m);
+            }
+        }
+
+        private static void RunOnStaThread(Action action)
+        {
+            Exception captured = null;
+            var thread = new Thread(delegate()
+            {
+                try
+                {
+                    action();
+                }
+                catch (Exception ex)
+                {
+                    captured = ex;
+                }
+            });
+            thread.IsBackground = true;
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+
+            if (!thread.Join(30000))
+                throw new TimeoutException("STA UI test thread timed out after 30 seconds.");
+
+            if (captured != null)
+                throw new InvalidOperationException(captured.Message, captured);
+        }
+
+        private static T GetPrivateField<T>(object instance, string fieldName)
+        {
+            FieldInfo fi = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert(fi != null, "Private field not found: " + fieldName);
+            return (T)fi.GetValue(instance);
+        }
+
+        private static void SetPrivateField(object instance, string fieldName, object value)
+        {
+            FieldInfo fi = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert(fi != null, "Private field not found: " + fieldName);
+            fi.SetValue(instance, value);
+        }
+
+        private static object InvokePrivateMethod(object instance, string methodName, params object[] args)
+        {
+            MethodInfo mi = instance.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert(mi != null, "Private method not found: " + methodName);
+            try
+            {
+                return mi.Invoke(instance, args);
+            }
+            catch (TargetInvocationException tie)
+            {
+                if (tie.InnerException != null)
+                    throw new InvalidOperationException(tie.InnerException.Message, tie.InnerException);
+                throw;
+            }
+        }
+
+        private static int CountNonTransparentPixels(Bitmap bmp)
+        {
+            Rectangle rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+            BitmapData data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int byteCount = Math.Abs(data.Stride) * bmp.Height;
+                byte[] buffer = new byte[byteCount];
+                Marshal.Copy(data.Scan0, buffer, 0, byteCount);
+                int count = 0;
+                for (int y = 0; y < bmp.Height; y++)
+                {
+                    int rowStart = y * data.Stride;
+                    for (int x = 0; x < bmp.Width; x++)
+                    {
+                        byte alpha = buffer[rowStart + x * 4 + 3];
+                        if (alpha > 0)
+                            count++;
+                    }
+                }
+                return count;
+            }
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
+        }
+
+        private static bool HasMultipleRgbColors(Bitmap bmp)
+        {
+            Rectangle rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+            BitmapData data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int byteCount = Math.Abs(data.Stride) * bmp.Height;
+                if (byteCount < 4)
+                    return false;
+
+                byte[] buffer = new byte[byteCount];
+                Marshal.Copy(data.Scan0, buffer, 0, byteCount);
+                byte b0 = buffer[0];
+                byte g0 = buffer[1];
+                byte r0 = buffer[2];
+
+                for (int y = 0; y < bmp.Height; y++)
+                {
+                    int rowStart = y * data.Stride;
+                    for (int x = 0; x < bmp.Width; x++)
+                    {
+                        int idx = rowStart + x * 4;
+                        if (buffer[idx] != b0 || buffer[idx + 1] != g0 || buffer[idx + 2] != r0)
+                            return true;
+                    }
+                }
+                return false;
+            }
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
+        }
+
+        private static void TestSettingsFormLifecycleAndMutualExclusion()
+        {
+            RunOnStaThread(delegate()
+            {
+                string prevLang = L10n.CurrentLanguage;
+                try
+                {
+                    L10n.CurrentLanguage = L10n.LangEn;
+
+                    var cfg = new AppConfig
+                    {
+                        AutoAttach = false,
+                        OverlayPinned = true,
+                        BackgroundFps = 25,
+                        ProcessPriority = 1,
+                        HotkeyToggleOverlay = Hotkeys.F9,
+                        HotkeyTogglePin = Hotkeys.AltO,
+                        BorderlessWindow = true,
+                        FullscreenMode = true, // Both true on input: LoadValues must enforce Fullscreen wins
+                        MonitorIndex = 2,
+                        UseCustomResolution = true,
+                        CustomWidth = 1600,
+                        CustomHeight = 900,
+                        LaunchArgs = "  -popupwindow  ",
+                        MinimizeOnLaunch = false,
+                        MinimizeToTrayOnClose = false,
+                        ExitOnGameExit = true,
+                        Language = L10n.LangVi,
+                        LanguageChosen = false
+                    };
+
+                    SettingsForm formRef = null;
+                    using (var form = new SettingsForm(cfg))
+                    {
+                        formRef = form;
+                        form.StartPosition = FormStartPosition.Manual;
+                        form.Location = new Point(-32000, -32000);
+                        form.ShowInTaskbar = false;
+                        form.CreateControl();
+
+                        var tglAutoAttach = GetPrivateField<CozyToggleSwitch>(form, "_tglAutoAttach");
+                        var tglOverlayPin = GetPrivateField<CozyToggleSwitch>(form, "_tglOverlayPin");
+                        var numBgFps = GetPrivateField<NumericUpDown>(form, "_numBgFps");
+                        var ddPriority = GetPrivateField<CozyDropdown>(form, "_ddPriority");
+                        var ddHotkeyOverlay = GetPrivateField<CozyDropdown>(form, "_ddHotkeyOverlay");
+                        var ddHotkeyPin = GetPrivateField<CozyDropdown>(form, "_ddHotkeyPin");
+                        var hotkeyOverlayCodes = GetPrivateField<List<int>>(form, "_hotkeyOverlayCodes");
+                        var hotkeyPinCodes = GetPrivateField<List<int>>(form, "_hotkeyPinCodes");
+                        var tglBorderless = GetPrivateField<CozyToggleSwitch>(form, "_tglBorderless");
+                        var tglFullscreen = GetPrivateField<CozyToggleSwitch>(form, "_tglFullscreen");
+                        var ddMonitor = GetPrivateField<CozyDropdown>(form, "_ddMonitor");
+                        var tglCustomRes = GetPrivateField<CozyToggleSwitch>(form, "_tglCustomRes");
+                        var numWidth = GetPrivateField<NumericUpDown>(form, "_numWidth");
+                        var numHeight = GetPrivateField<NumericUpDown>(form, "_numHeight");
+                        var txtLaunchArgs = GetPrivateField<TextBox>(form, "_txtLaunchArgs");
+                        var tglMinLaunch = GetPrivateField<CozyToggleSwitch>(form, "_tglMinLaunch");
+                        var tglMinClose = GetPrivateField<CozyToggleSwitch>(form, "_tglMinClose");
+                        var tglExitOnExit = GetPrivateField<CozyToggleSwitch>(form, "_tglExitOnExit");
+                        var ddLanguage = GetPrivateField<CozyDropdown>(form, "_ddLanguage");
+
+                        // 1. Verify initial loaded control states
+                        AssertEqual(false, tglAutoAttach.Checked, "AutoAttach loaded");
+                        AssertEqual(true, tglOverlayPin.Checked, "OverlayPinned loaded");
+                        AssertEqual(25m, numBgFps.Value, "BackgroundFps loaded");
+                        AssertEqual(1, ddPriority.SelectedIndex, "ProcessPriority loaded");
+                        AssertEqual(Array.IndexOf(Hotkeys.Supported, Hotkeys.F9), ddHotkeyOverlay.SelectedIndex, "HotkeyOverlay index loaded");
+                        AssertEqual(Array.IndexOf(Hotkeys.Supported, Hotkeys.AltO), ddHotkeyPin.SelectedIndex, "HotkeyPin index loaded");
+                        AssertEqual(Hotkeys.Supported.Length, hotkeyOverlayCodes.Count, "Overlay hotkey code table populated");
+                        AssertEqual(Hotkeys.Supported.Length, hotkeyPinCodes.Count, "Pin hotkey code table populated");
+                        AssertEqual(2, ddMonitor.SelectedIndex, "MonitorIndex loaded");
+                        AssertEqual(1600m, numWidth.Value, "CustomWidth loaded");
+                        AssertEqual(900m, numHeight.Value, "CustomHeight loaded");
+                        AssertEqual("  -popupwindow  ", txtLaunchArgs.Text, "LaunchArgs loaded");
+                        AssertEqual(false, tglMinLaunch.Checked, "MinimizeOnLaunch loaded");
+                        AssertEqual(false, tglMinClose.Checked, "MinimizeToTrayOnClose loaded");
+                        AssertEqual(true, tglExitOnExit.Checked, "ExitOnGameExit loaded");
+                        AssertEqual(0, ddLanguage.SelectedIndex, "Vietnamese language index loaded");
+
+                        // Load-time mutual exclusion: Fullscreen disables Borderless & CustomRes
+                        AssertEqual(true, tglFullscreen.Checked, "Fullscreen checked on load");
+                        AssertEqual(false, tglBorderless.Checked, "Borderless cleared when Fullscreen=true");
+                        AssertEqual(false, tglCustomRes.Checked, "CustomRes cleared when Fullscreen=true");
+                        AssertEqual(false, tglCustomRes.Enabled, "CustomRes disabled when Fullscreen=true");
+                        AssertEqual(false, numWidth.Enabled, "Width disabled when Fullscreen=true");
+                        AssertEqual(false, numHeight.Enabled, "Height disabled when Fullscreen=true");
+
+                        // Render to bitmap offscreen to ensure paint runs cleanly
+                        using (var bmp = new Bitmap(form.Width, form.Height))
+                        {
+                            form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
+                            Assert(HasMultipleRgbColors(bmp), "SettingsForm DrawToBitmap should paint visible UI");
+                        }
+
+                        // 2. Interactive display toggle mutual exclusion
+                        tglBorderless.Checked = true;
+                        AssertEqual(false, tglFullscreen.Checked, "Enabling Borderless must clear Fullscreen");
+                        AssertEqual(true, tglCustomRes.Enabled, "CustomRes enabled once Fullscreen is off");
+                        AssertEqual(false, numWidth.Enabled, "Width remains disabled until CustomRes checked");
+
+                        tglCustomRes.Checked = true;
+                        AssertEqual(false, tglFullscreen.Checked, "Enabling CustomRes keeps Fullscreen off");
+                        AssertEqual(true, tglBorderless.Checked, "Borderless remains checked alongside CustomRes");
+                        AssertEqual(true, numWidth.Enabled, "Width enabled when CustomRes checked");
+                        AssertEqual(true, numHeight.Enabled, "Height enabled when CustomRes checked");
+
+                        tglFullscreen.Checked = true;
+                        AssertEqual(false, tglBorderless.Checked, "Enabling Fullscreen clears Borderless");
+                        AssertEqual(false, tglCustomRes.Checked, "Enabling Fullscreen clears CustomRes");
+                        AssertEqual(false, tglCustomRes.Enabled, "Enabling Fullscreen disables CustomRes toggle");
+                        AssertEqual(false, numWidth.Enabled, "Enabling Fullscreen disables Width");
+                        AssertEqual(false, numHeight.Enabled, "Enabling Fullscreen disables Height");
+
+                        // Re-enable Borderless + CustomRes via Fullscreen=false path for save verification
+                        tglFullscreen.Checked = false;
+                        AssertEqual(true, tglCustomRes.Enabled, "Clearing Fullscreen must re-enable CustomRes toggle");
+                        tglBorderless.Checked = true;
+                        tglCustomRes.Checked = true;
+                        AssertEqual(true, numWidth.Enabled, "Width re-enabled after clearing Fullscreen");
+                        AssertEqual(true, numHeight.Enabled, "Height re-enabled after clearing Fullscreen");
+
+                        // 3. Hotkeys.IsConflict behavior for matching dropdown choices
+                        int idxF10 = hotkeyOverlayCodes.IndexOf(Hotkeys.F10);
+                        int idxCtrlShiftO = hotkeyPinCodes.IndexOf(Hotkeys.CtrlShiftO);
+                        int idxNone = hotkeyOverlayCodes.IndexOf(Hotkeys.None);
+                        Assert(idxF10 > 0 && idxCtrlShiftO > 0 && idxNone == 0, "Expected supported hotkey indices");
+                        Assert(Hotkeys.IsConflict(hotkeyOverlayCodes[idxF10], hotkeyPinCodes[idxF10]),
+                            "Matching non-None hotkey codes must conflict");
+                        Assert(!Hotkeys.IsConflict(hotkeyOverlayCodes[idxNone], hotkeyPinCodes[idxNone]),
+                            "Two None hotkeys must not conflict");
+                        Assert(!Hotkeys.IsConflict(hotkeyOverlayCodes[idxF10], hotkeyPinCodes[idxCtrlShiftO]),
+                            "Distinct hotkeys must not conflict");
+
+                        // 4. Modify values and invoke OnSaveClick (non-conflicting so no modal MessageBox blocks)
+                        tglAutoAttach.Checked = true;
+                        tglOverlayPin.Checked = false;
+                        numBgFps.Value = 15;
+                        ddPriority.SelectedIndex = 2;
+                        ddHotkeyOverlay.SelectedIndex = idxF10;
+                        ddHotkeyPin.SelectedIndex = idxCtrlShiftO;
+                        ddMonitor.SelectedIndex = 1;
+                        numWidth.Value = 1280;
+                        numHeight.Value = 720;
+                        txtLaunchArgs.Text = "  -screen-fullscreen 0  ";
+                        tglMinLaunch.Checked = true;
+                        tglMinClose.Checked = true;
+                        tglExitOnExit.Checked = false;
+                        ddLanguage.SelectedIndex = 2; // zh
+
+                        InvokePrivateMethod(form, "OnSaveClick", form, EventArgs.Empty);
+
+                        AssertEqual(DialogResult.OK, form.DialogResult, "Save sets DialogResult.OK");
+                        AssertEqual(true, form.LanguageChanged, "LanguageChanged must be true when vi -> zh");
+                        AssertEqual(L10n.LangZh, L10n.CurrentLanguage, "L10n.CurrentLanguage updated on save");
+
+                        AssertEqual(true, cfg.AutoAttach, "Saved AutoAttach");
+                        AssertEqual(false, cfg.OverlayPinned, "Saved OverlayPinned");
+                        AssertEqual(15, cfg.BackgroundFps, "Saved BackgroundFps");
+                        AssertEqual(2, cfg.ProcessPriority, "Saved ProcessPriority");
+                        AssertEqual(Hotkeys.F10, cfg.HotkeyToggleOverlay, "Saved HotkeyToggleOverlay");
+                        AssertEqual(Hotkeys.CtrlShiftO, cfg.HotkeyTogglePin, "Saved HotkeyTogglePin");
+                        AssertEqual(true, cfg.BorderlessWindow, "Saved BorderlessWindow");
+                        AssertEqual(false, cfg.FullscreenMode, "Saved FullscreenMode");
+                        AssertEqual(1, cfg.MonitorIndex, "Saved MonitorIndex");
+                        AssertEqual(true, cfg.UseCustomResolution, "Saved UseCustomResolution");
+                        AssertEqual(1280, cfg.CustomWidth, "Saved CustomWidth");
+                        AssertEqual(720, cfg.CustomHeight, "Saved CustomHeight");
+                        AssertEqual("-screen-fullscreen 0", cfg.LaunchArgs, "Saved LaunchArgs trimmed");
+                        AssertEqual(true, cfg.MinimizeOnLaunch, "Saved MinimizeOnLaunch");
+                        AssertEqual(true, cfg.MinimizeToTrayOnClose, "Saved MinimizeToTrayOnClose");
+                        AssertEqual(false, cfg.ExitOnGameExit, "Saved ExitOnGameExit");
+                        AssertEqual(L10n.LangZh, cfg.Language, "Saved Language");
+                        AssertEqual(true, cfg.LanguageChosen, "Saved LanguageChosen");
+                    }
+                    Assert(formRef.IsDisposed, "SettingsForm should be disposed after using block");
+
+                    // 5. Saving without changing language reports LanguageChanged == false
+                    using (var formSameLang = new SettingsForm(cfg))
+                    {
+                        formSameLang.StartPosition = FormStartPosition.Manual;
+                        formSameLang.Location = new Point(-32000, -32000);
+                        formSameLang.ShowInTaskbar = false;
+                        formSameLang.CreateControl();
+
+                        InvokePrivateMethod(formSameLang, "OnSaveClick", formSameLang, EventArgs.Empty);
+                        AssertEqual(DialogResult.OK, formSameLang.DialogResult, "Second save sets DialogResult.OK");
+                        AssertEqual(false, formSameLang.LanguageChanged, "LanguageChanged must be false when language unchanged");
+                    }
+                }
+                finally
+                {
+                    L10n.CurrentLanguage = prevLang;
+                }
+            });
+        }
+
+        private static void TestCozyDropdownBehaviorAndRendering()
+        {
+            RunOnStaThread(delegate()
+            {
+                CozyDropdown ddRef = null;
+                using (var host = new Form())
+                {
+                    host.FormBorderStyle = FormBorderStyle.None;
+                    host.StartPosition = FormStartPosition.Manual;
+                    host.Location = new Point(-32000, -32000);
+                    host.Size = new Size(220, 80);
+                    host.ShowInTaskbar = false;
+
+                    var dd = new CozyDropdown
+                    {
+                        Location = new Point(12, 12),
+                        Size = new Size(160, 36)
+                    };
+                    ddRef = dd;
+                    host.Controls.Add(dd);
+                    host.CreateControl();
+                    dd.CreateControl();
+
+                    int changeEvents = 0;
+                    dd.SelectedIndexChanged += delegate { changeEvents++; };
+
+                    // Empty state & clamping
+                    AssertEqual(-1, dd.SelectedIndex, "Initial SelectedIndex is -1");
+                    AssertEqual(string.Empty, dd.SelectedText, "Initial SelectedText is empty");
+                    dd.SelectedIndex = 0;
+                    AssertEqual(-1, dd.SelectedIndex, "Empty dropdown clamps 0 to -1");
+                    dd.SelectedIndex = 5;
+                    AssertEqual(-1, dd.SelectedIndex, "Empty dropdown clamps 5 to -1");
+                    AssertEqual(0, changeEvents, "No event fired when empty dropdown remains -1");
+
+                    // Populate items
+                    dd.SetItems(new string[] { "Alpha", "Beta", "Gamma" });
+                    AssertEqual(-1, dd.SelectedIndex, "SetItems keeps -1 until selected");
+                    AssertEqual(string.Empty, dd.SelectedText, "SelectedText empty when index is -1");
+
+                    // Valid selection fires event once
+                    dd.SelectedIndex = 1;
+                    AssertEqual(1, dd.SelectedIndex, "SelectedIndex set to 1");
+                    AssertEqual("Beta", dd.SelectedText, "SelectedText matches item 1");
+                    AssertEqual(1, changeEvents, "Event fired once on change -1 -> 1");
+
+                    // Assigning identical index does NOT fire event
+                    dd.SelectedIndex = 1;
+                    AssertEqual(1, changeEvents, "No event on redundant assignment to same index");
+
+                    // Clamping high
+                    dd.SelectedIndex = 99;
+                    AssertEqual(2, dd.SelectedIndex, "Out-of-range high index clamps to Count-1");
+                    AssertEqual("Gamma", dd.SelectedText, "SelectedText matches last item");
+                    AssertEqual(2, changeEvents, "Event fired on actual change 1 -> 2");
+
+                    // Clamping high again to same effective index does NOT fire event
+                    dd.SelectedIndex = 500;
+                    AssertEqual(2, dd.SelectedIndex, "Repeated high clamp stays at 2");
+                    AssertEqual(2, changeEvents, "No event when clamped index equals current index");
+
+                    // Clamping low
+                    dd.SelectedIndex = -10;
+                    AssertEqual(0, dd.SelectedIndex, "Negative index clamps to 0 when non-empty");
+                    AssertEqual("Alpha", dd.SelectedText, "SelectedText matches first item");
+                    AssertEqual(3, changeEvents, "Event fired on actual change 2 -> 0");
+
+                    dd.SelectedIndex = -1;
+                    AssertEqual(0, dd.SelectedIndex, "Repeated negative clamp stays at 0");
+                    AssertEqual(3, changeEvents, "No event when negative clamp stays at 0");
+
+                    // Render via DrawToBitmap (enabled, disabled, and empty states)
+                    dd.SelectedIndex = 1;
+                    using (var bmpEnabled = new Bitmap(dd.Width, dd.Height))
+                    {
+                        dd.DrawToBitmap(bmpEnabled, new Rectangle(0, 0, dd.Width, dd.Height));
+                        Assert(HasMultipleRgbColors(bmpEnabled), "Enabled CozyDropdown must render distinct pixels");
+                    }
+
+                    dd.Enabled = false;
+                    using (var bmpDisabled = new Bitmap(dd.Width, dd.Height))
+                    {
+                        dd.DrawToBitmap(bmpDisabled, new Rectangle(0, 0, dd.Width, dd.Height));
+                        Assert(HasMultipleRgbColors(bmpDisabled), "Disabled CozyDropdown must render distinct pixels");
+                    }
+                    dd.Enabled = true;
+
+                    // Shrinking items clamps SelectedIndex to new upper bound
+                    dd.SelectedIndex = 2;
+                    dd.SetItems(new string[] { "OnlyOne" });
+                    AssertEqual(0, dd.SelectedIndex, "Shrinking items clamps SelectedIndex to new last index");
+                    AssertEqual("OnlyOne", dd.SelectedText, "SelectedText updates after shrinking items");
+
+                    // Clearing via null resets to empty and renders cleanly
+                    dd.SetItems(null);
+                    AssertEqual(-1, dd.SelectedIndex, "SetItems(null) resets SelectedIndex to -1");
+                    AssertEqual(string.Empty, dd.SelectedText, "SetItems(null) clears SelectedText");
+                    using (var bmpEmpty = new Bitmap(dd.Width, dd.Height))
+                    {
+                        dd.DrawToBitmap(bmpEmpty, new Rectangle(0, 0, dd.Width, dd.Height));
+                        AssertEqual(dd.Width, bmpEmpty.Width, "Empty CozyDropdown bitmap width");
+                        AssertEqual(dd.Height, bmpEmpty.Height, "Empty CozyDropdown bitmap height");
+                    }
+
+                    // Explicit double Dispose must be clean
+                    dd.Dispose();
+                    Assert(dd.IsDisposed, "CozyDropdown disposed cleanly");
+                    dd.Dispose();
+                }
+                Assert(ddRef != null && ddRef.IsDisposed, "CozyDropdown remains disposed after host disposal");
+            });
+        }
+
+        private static void TestGlobalHotkeyWin32AndMainFormLifecycle()
+        {
+            RunOnStaThread(delegate()
+            {
+                string prevLang = L10n.CurrentLanguage;
+                string distConfigPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.ini");
+                bool distConfigExistedBefore = File.Exists(distConfigPath);
+
+                try
+                {
+                    L10n.CurrentLanguage = L10n.LangEn;
+
+                    // Part 1: Direct Win32 RegisterHotKey / UnregisterHotKey + duplicate rejection + WM_HOTKEY
+                    int[] rawCandidates = new int[]
+                    {
+                        Hotkeys.CtrlShiftO,
+                        Hotkeys.AltO,
+                        Hotkeys.F10,
+                        Hotkeys.F9,
+                        Hotkeys.F8,
+                        Hotkeys.Encode(Hotkeys.ModControl | Hotkeys.ModAlt | Hotkeys.ModShift, 0x7B), // Ctrl+Alt+Shift+F12
+                        Hotkeys.Encode(Hotkeys.ModControl | Hotkeys.ModAlt | Hotkeys.ModShift, 0x7A), // Ctrl+Alt+Shift+F11
+                        Hotkeys.Encode(Hotkeys.ModControl | Hotkeys.ModAlt | Hotkeys.ModShift, 0x59)  // Ctrl+Alt+Shift+Y
+                    };
+
+                    const int idPrimary = 9001;
+                    const int idSecondary = 9002;
+                    using (var form1 = new HotkeyProbeForm())
+                    using (var form2 = new HotkeyProbeForm())
+                    {
+                        form1.Show();
+                        form2.Show();
+                        IntPtr h1 = form1.Handle;
+                        IntPtr h2 = form2.Handle;
+                        Assert(h1 != IntPtr.Zero && h2 != IntPtr.Zero, "Test forms must have valid HWNDs");
+
+                        uint chosenMods = 0;
+                        int chosenVk = 0;
+                        bool form1Registered = false;
+                        bool form2Registered = false;
+
+                        try
+                        {
+                            for (int i = 0; i < rawCandidates.Length; i++)
+                            {
+                                uint mods;
+                                int vk;
+                                if (!Hotkeys.TryDecode(rawCandidates[i], out mods, out vk))
+                                    continue;
+
+                                if (NativeMethods.RegisterHotKey(h1, idPrimary, mods | Hotkeys.ModNoRepeat, (uint)vk))
+                                {
+                                    chosenMods = mods;
+                                    chosenVk = vk;
+                                    form1Registered = true;
+                                    break;
+                                }
+                            }
+
+                            Assert(form1Registered, "Failed to register any candidate Win32 global hotkey");
+
+                            // Registering the same hotkey on a second window must fail with ERROR_HOTKEY_ALREADY_REGISTERED
+                            NativeMethods.SetLastError(0);
+                            bool dupOk = NativeMethods.RegisterHotKey(h2, idSecondary, chosenMods | Hotkeys.ModNoRepeat, (uint)chosenVk);
+                            int dupErr = Marshal.GetLastWin32Error();
+                            if (dupOk)
+                            {
+                                form2Registered = true;
+                                Assert(false, "Duplicate RegisterHotKey on second HWND should fail");
+                            }
+                            AssertEqual(ErrorHotkeyAlreadyRegistered, dupErr, "Duplicate hotkey Win32 error code");
+
+                            // Synchronous WM_HOTKEY dispatch reaches WndProc without blocking
+                            SendMessageW(h1, WmHotkeyMessage, new IntPtr(idPrimary), IntPtr.Zero);
+                            AssertEqual(1, form1.ReceivedCount, "WM_HOTKEY should reach WndProc once");
+                            AssertEqual(idPrimary, form1.LastHotkeyId, "WM_HOTKEY WParam ID preserved");
+
+                            // Unregister on form1 must release the hotkey for form2
+                            Assert(NativeMethods.UnregisterHotKey(h1, idPrimary), "UnregisterHotKey(form1) must succeed");
+                            form1Registered = false;
+
+                            Assert(NativeMethods.RegisterHotKey(h2, idSecondary, chosenMods | Hotkeys.ModNoRepeat, (uint)chosenVk),
+                                "After unregister, second HWND must be able to claim the hotkey");
+                            form2Registered = true;
+
+                            Assert(NativeMethods.UnregisterHotKey(h2, idSecondary), "UnregisterHotKey(form2) must succeed");
+                            form2Registered = false;
+                        }
+                        finally
+                        {
+                            if (form1Registered) NativeMethods.UnregisterHotKey(h1, idPrimary);
+                            if (form2Registered) NativeMethods.UnregisterHotKey(h2, idSecondary);
+                            form1.Hide();
+                            form2.Hide();
+                        }
+                    }
+
+                    // Part 2: MainForm ApplyHotkeys / conflict warning / WM_HOTKEY guard / ReleaseHotkeys lifecycle
+                    int freeSupportedCode = Hotkeys.None;
+                    using (var probe = new HotkeyProbeForm())
+                    {
+                        probe.Show();
+                        IntPtr hp = probe.Handle;
+                        for (int i = 0; i < Hotkeys.Supported.Length; i++)
+                        {
+                            int code = Hotkeys.Supported[i];
+                            uint mods;
+                            int vk;
+                            if (!Hotkeys.TryDecode(code, out mods, out vk))
+                                continue;
+
+                            if (NativeMethods.RegisterHotKey(hp, 9100, mods | Hotkeys.ModNoRepeat, (uint)vk))
+                            {
+                                NativeMethods.UnregisterHotKey(hp, 9100);
+                                freeSupportedCode = code;
+                                break;
+                            }
+                        }
+                        probe.Hide();
+                    }
+                    Assert(freeSupportedCode != Hotkeys.None, "At least one Hotkeys.Supported entry must be free on test host");
+
+                    uint freeMods;
+                    int freeVk;
+                    Assert(Hotkeys.TryDecode(freeSupportedCode, out freeMods, out freeVk), "Decode free supported hotkey");
+
+                    using (var main = new MainForm())
+                    using (var rival = new HotkeyProbeForm())
+                    {
+                        main.SuppressRuntimeTimersForScreenshot = true;
+                        main.StartPosition = FormStartPosition.Manual;
+                        main.Location = new Point(-32000, -32000);
+                        main.ShowInTaskbar = false;
+                        main.Show();
+                        rival.Show();
+
+                        bool rivalRegistered = false;
+                        try
+                        {
+                            L10n.CurrentLanguage = L10n.LangEn;
+                            var mainCfg = GetPrivateField<AppConfig>(main, "_config");
+                            mainCfg.HotkeyToggleOverlay = freeSupportedCode;
+                            mainCfg.HotkeyTogglePin = Hotkeys.None;
+
+                            InvokePrivateMethod(main, "ApplyHotkeys");
+
+                            // Rival window must see the hotkey as already registered by MainForm
+                            NativeMethods.SetLastError(0);
+                            bool rivalClaim = NativeMethods.RegisterHotKey(rival.Handle, 9101, freeMods | Hotkeys.ModNoRepeat, (uint)freeVk);
+                            int rivalErr = Marshal.GetLastWin32Error();
+                            if (rivalClaim)
+                            {
+                                rivalRegistered = true;
+                                Assert(false, "MainForm.ApplyHotkeys should have claimed the Win32 hotkey");
+                            }
+                            AssertEqual(ErrorHotkeyAlreadyRegistered, rivalErr, "MainForm registered hotkey blocks rival registration");
+
+                            // Conflict check: setting both actions to same key warns cleanly without blocking
+                            mainCfg.HotkeyTogglePin = freeSupportedCode;
+                            InvokePrivateMethod(main, "ApplyHotkeys");
+                            var lblStatus = GetPrivateField<Label>(main, "_lblLiveStatus");
+                            Assert(lblStatus.Text != null && lblStatus.Text.IndexOf("shared one key", StringComparison.OrdinalIgnoreCase) >= 0,
+                                "MainForm.ApplyHotkeys conflict status expected, got: " + lblStatus.Text);
+
+                            // WM_HOTKEY while _loadingUi == true must be safely ignored without toggling or saving config
+                            var cardOverlay = GetPrivateField<CozyToggleCard>(main, "_cardOverlay");
+                            bool overlayBefore = cardOverlay.Checked;
+                            SetPrivateField(main, "_loadingUi", true);
+                            try
+                            {
+                                SendMessageW(main.Handle, WmHotkeyMessage, new IntPtr(1), IntPtr.Zero);
+                                AssertEqual(overlayBefore, cardOverlay.Checked, "WM_HOTKEY during _loadingUi must not mutate overlay state");
+                            }
+                            finally
+                            {
+                                SetPrivateField(main, "_loadingUi", false);
+                            }
+
+                            // ReleaseHotkeys must release OS registration cleanly
+                            InvokePrivateMethod(main, "ReleaseHotkeys");
+                            rivalRegistered = NativeMethods.RegisterHotKey(rival.Handle, 9101, freeMods | Hotkeys.ModNoRepeat, (uint)freeVk);
+                            Assert(rivalRegistered, "Rival window must be able to register hotkey immediately after MainForm.ReleaseHotkeys");
+                            Assert(NativeMethods.UnregisterHotKey(rival.Handle, 9101), "Rival hotkey cleanup failed");
+                            rivalRegistered = false;
+                        }
+                        finally
+                        {
+                            InvokePrivateMethod(main, "ReleaseHotkeys");
+                            if (rivalRegistered)
+                                NativeMethods.UnregisterHotKey(rival.Handle, 9101);
+                            main.Hide();
+                            rival.Hide();
+                        }
+                    }
+
+                    if (!distConfigExistedBefore)
+                        Assert(!File.Exists(distConfigPath), "MainForm hotkey test must not create config.ini in dist/");
+                }
+                finally
+                {
+                    L10n.CurrentLanguage = prevLang;
+                }
+            });
+        }
+
+        private static void TestLegacyOverlayCornerCleanup()
+        {
+            Assert(typeof(AppConfig).GetProperty("OverlayCorner") == null,
+                "AppConfig.OverlayCorner property must be removed");
+            Assert(typeof(AppConfig).GetMethod("ClampOverlayCorner") == null,
+                "AppConfig.ClampOverlayCorner method must be removed");
+
+            string tempDir = Path.Combine(Path.GetTempPath(), "pp_legacy_corner_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tempDir);
+
+                // 1. Fresh Save must never write OverlayCorner
+                string savedPath = Path.Combine(tempDir, "fresh.ini");
+                var fresh = new AppConfig
+                {
+                    GamePath = @"C:\Games\PetitPlanet\PetitPlanet.exe",
+                    TargetFps = 165,
+                    ShowFpsOverlay = true,
+                    OverlayX = 120,
+                    OverlayY = 64,
+                    OverlayPinned = true,
+                    Language = L10n.LangEn
+                };
+                string saveErr;
+                Assert(fresh.Save(savedPath, out saveErr), "Fresh config save failed: " + saveErr);
+                string rawIni = File.ReadAllText(savedPath, Encoding.UTF8);
+                Assert(rawIni.IndexOf("OverlayCorner", StringComparison.OrdinalIgnoreCase) < 0,
+                    "AppConfig.Save must not emit OverlayCorner");
+
+                // 2. Legacy config containing OverlayCorner=2 loads with warning == null and preserves all valid keys
+                string legacyPath = Path.Combine(tempDir, "legacy_corner.ini");
+                File.WriteAllText(
+                    legacyPath,
+                    "# Legacy v1.3.0 config\r\n" +
+                    "GamePath=C:\\Games\\PetitPlanet\\PetitPlanet.exe\r\n" +
+                    "TargetFps=144\r\n" +
+                    "ShowFpsOverlay=True\r\n" +
+                    "OverlayCorner=2\r\n" +
+                    "OverlayX=320\r\n" +
+                    "OverlayY=180\r\n" +
+                    "OverlayPinned=True\r\n" +
+                    "Language=vi\r\n",
+                    Encoding.UTF8);
+
+                string warn;
+                AppConfig loaded = AppConfig.Load(legacyPath, out warn);
+                Assert(warn == null, "Legacy OverlayCorner=2 must be silently ignored with warning == null, got: " + warn);
+                AssertEqual(@"C:\Games\PetitPlanet\PetitPlanet.exe", loaded.GamePath, "GamePath preserved");
+                AssertEqual(144, loaded.TargetFps, "TargetFps preserved");
+                AssertEqual(true, loaded.ShowFpsOverlay, "ShowFpsOverlay preserved");
+                AssertEqual(320, loaded.OverlayX, "OverlayX preserved");
+                AssertEqual(180, loaded.OverlayY, "OverlayY preserved");
+                AssertEqual(true, loaded.OverlayPinned, "OverlayPinned preserved");
+                AssertEqual("vi", loaded.Language, "Language preserved");
+
+                // 3. Even an out-of-range/arbitrary legacy OverlayCorner value is silently ignored
+                string legacyWeirdPath = Path.Combine(tempDir, "legacy_corner_weird.ini");
+                File.WriteAllText(legacyWeirdPath, "OverlayCorner=99\r\nTargetFps=240\r\n", Encoding.UTF8);
+                AppConfig loadedWeird = AppConfig.Load(legacyWeirdPath, out warn);
+                Assert(warn == null, "Any legacy OverlayCorner value must be silently ignored, got: " + warn);
+                AssertEqual(240, loadedWeird.TargetFps, "TargetFps preserved alongside legacy OverlayCorner");
+
+                // 4. Re-saving strips legacy OverlayCorner permanently
+                string resavedPath = Path.Combine(tempDir, "resaved.ini");
+                Assert(loaded.Save(resavedPath, out saveErr), "Re-save failed: " + saveErr);
+                string resavedIni = File.ReadAllText(resavedPath, Encoding.UTF8);
+                Assert(resavedIni.IndexOf("OverlayCorner", StringComparison.OrdinalIgnoreCase) < 0,
+                    "Re-saved config must not contain OverlayCorner");
+            }
+            finally
+            {
+                TryDeleteDirectory(tempDir);
+            }
+        }
+
+        private static void TestMainFormAndToggleCardDpiScaling()
+        {
+            float[] scales = new float[] { 1.0f, 1.25f, 1.5f };
+            var layouts = new MainFormDecorLayout[scales.Length];
+            var toggleBadgeLayouts = new CozyToggleCardLayout[scales.Length];
+            var togglePlainLayouts = new CozyToggleCardLayout[scales.Length];
+
+            for (int i = 0; i < scales.Length; i++)
+            {
+                float s = scales[i];
+                int railW = (int)Math.Round(68f * s);
+                int headerW = (int)Math.Round(772f * s);
+                int fpsCardW = (int)Math.Round(430f * s);
+                int engineCardW = (int)Math.Round(296f * s);
+                int heroW = (int)Math.Round(276f * s);
+                int heroH = (int)Math.Round(126f * s);
+                float pillTextW = 80f * s;
+
+                MainFormDecorLayout layout = MainFormDecorLayout.Compute(
+                    s, railW, headerW, fpsCardW, engineCardW, heroW, heroH, pillTextW);
+                layouts[i] = layout;
+
+                AssertEqual(s, layout.DpiScale, "DpiScale preserved at " + s);
+
+                // Rail mascot halo & image: centered and in-bounds
+                Assert(layout.RailMascotHalo.Left >= 0f && layout.RailMascotHalo.Right <= railW + 0.5f,
+                    "Rail mascot halo must fit inside rail width at scale " + s);
+                float haloCenter = layout.RailMascotHalo.Left + layout.RailMascotHalo.Width / 2f;
+                Assert(Math.Abs(haloCenter - railW / 2f) <= 0.5f,
+                    "Rail mascot halo must be centered in rail at scale " + s);
+                Assert(layout.RailMascotImage.Left >= layout.RailMascotHalo.Left - 0.1f &&
+                       layout.RailMascotImage.Top >= layout.RailMascotHalo.Top - 0.1f &&
+                       layout.RailMascotImage.Right <= layout.RailMascotHalo.Right + 0.1f &&
+                       layout.RailMascotImage.Bottom <= layout.RailMascotHalo.Bottom + 0.1f,
+                    "Rail mascot image must fit completely inside halo at scale " + s);
+
+                // Header logo badge & wordmark: inside header, logo inside badge, and clear of brand title at x=144*s
+                Assert(layout.HeaderLogoBadge.Left >= 0f && layout.HeaderLogoBadge.Right <= headerW,
+                    "Header logo badge must fit inside header at scale " + s);
+                Assert(layout.HeaderLogoBadge.Right <= 144f * s,
+                    "Header logo badge must not overlap brand title at scale " + s);
+                Assert(layout.HeaderLogo.Left >= layout.HeaderLogoBadge.Left - 0.1f &&
+                       layout.HeaderLogo.Top >= layout.HeaderLogoBadge.Top - 0.1f &&
+                       layout.HeaderLogo.Right <= layout.HeaderLogoBadge.Right + 0.1f &&
+                       layout.HeaderLogo.Bottom <= layout.HeaderLogoBadge.Bottom + 0.1f,
+                    "Header logo must fit completely inside header logo badge at scale " + s);
+
+                // FPS card star: inside card and clear of _numFps CozyField at x=(430-104)*s = 326*s
+                float fpsFieldLeft = (430f - 104f) * s;
+                Assert(layout.FpsCardStar.Left >= 0f && layout.FpsCardStar.Right <= fpsCardW,
+                    "FPS card star must stay inside FPS card at scale " + s);
+                Assert(layout.FpsCardStar.Right <= fpsFieldLeft,
+                    "FPS card star must not overlap _numFps CozyField at scale " + s);
+                Assert(layout.FpsUnitLocationThreeDigit.X < layout.FpsCardStar.Left,
+                    "FPS unit label must stay left of FPS card star at scale " + s);
+
+                // Engine card star: cleanly inside engine card
+                Assert(layout.EngineCardStar.Left >= 0f && layout.EngineCardStar.Right <= engineCardW,
+                    "Engine card star must stay inside engine card at scale " + s);
+
+                // Hero vignette: flush with bottom of hero art box
+                Assert(layout.HeroVignette.Top >= 0f && Math.Abs(layout.HeroVignette.Bottom - heroH) <= 0.5f,
+                    "Hero vignette must sit flush at bottom of hero box at scale " + s);
+
+                // Hero status pill, dot, and text: in-bounds and non-overlapping
+                Assert(layout.HeroStatusPill.Left >= 0f && layout.HeroStatusPill.Top >= 0f &&
+                       layout.HeroStatusPill.Right <= heroW && layout.HeroStatusPill.Bottom <= heroH,
+                    "Hero status pill must fit inside hero box at scale " + s);
+                Assert(layout.HeroStatusDot.Left >= layout.HeroStatusPill.Left &&
+                       layout.HeroStatusDot.Right <= layout.HeroStatusPill.Right &&
+                       layout.HeroStatusDot.Top >= layout.HeroStatusPill.Top &&
+                       layout.HeroStatusDot.Bottom <= layout.HeroStatusPill.Bottom,
+                    "Hero status dot must fit inside pill at scale " + s);
+                Assert(layout.HeroStatusText.Left > layout.HeroStatusDot.Right &&
+                       layout.HeroStatusText.Right <= layout.HeroStatusPill.Right,
+                    "Hero status text must sit right of dot and inside pill at scale " + s);
+
+                // Huge pill text clamps inside hero width with symmetric margin
+                RectangleF clampedPill = MainFormDecorLayout.ComputeHeroStatusPillRect(s, heroW, 2000f);
+                Assert(clampedPill.Right <= heroW - 8f * s + 0.1f,
+                    "Oversized hero status pill must clamp inside hero width at scale " + s);
+
+                // CozyToggleCardLayout at scale s (with and without badge)
+                int cardW = (int)Math.Round(209f * s);
+                int cardH = (int)Math.Round(96f * s);
+                int toggleW = (int)Math.Round(42f * s);
+                CozyToggleCardLayout withBadge = CozyToggleCardLayout.Compute(s, cardW, cardH, toggleW, true);
+                CozyToggleCardLayout noBadge = CozyToggleCardLayout.Compute(s, cardW, cardH, toggleW, false);
+                toggleBadgeLayouts[i] = withBadge;
+                togglePlainLayouts[i] = noBadge;
+
+                Assert(withBadge.BadgeIconRect.Left >= 0f && withBadge.BadgeIconRect.Right < withBadge.TitleRect.Left,
+                    "Toggle card badge must sit left of title without overlap at scale " + s);
+                Assert(withBadge.TitleRect.Right <= withBadge.ToggleLocation.X + 0.5f,
+                    "Toggle card title must not overlap toggle switch at scale " + s);
+                Assert(withBadge.TitleRect.Bottom <= withBadge.SubtitleRect.Top,
+                    "Toggle card title must sit above subtitle at scale " + s);
+                Assert(withBadge.SubtitleRect.Right <= cardW && withBadge.SubtitleRect.Bottom <= cardH,
+                    "Toggle card subtitle must stay within card bounds at scale " + s);
+                Assert(noBadge.BadgeIconRect.IsEmpty, "Badge rect must be empty when hasBadge=false");
+                Assert(noBadge.TitleRect.Left < withBadge.TitleRect.Left,
+                    "Title starts further left when no badge icon is present at scale " + s);
+            }
+
+            // Strict monotonic growth across 100% < 125% < 150%
+            for (int i = 0; i < scales.Length - 1; i++)
+            {
+                MainFormDecorLayout lo = layouts[i];
+                MainFormDecorLayout hi = layouts[i + 1];
+
+                Assert(hi.RailMascotHalo.Width > lo.RailMascotHalo.Width && hi.RailMascotHalo.Y > lo.RailMascotHalo.Y,
+                    "Rail mascot halo must grow monotonically with DPI");
+                Assert(hi.RailMascotMaxSize > lo.RailMascotMaxSize && hi.RailMascotImage.Width > lo.RailMascotImage.Width,
+                    "Rail mascot image must grow monotonically with DPI");
+                Assert(hi.HeaderLogoBadge.Width > lo.HeaderLogoBadge.Width && hi.HeaderLogoBadge.Height > lo.HeaderLogoBadge.Height &&
+                       hi.HeaderLogoBadgeRadius > lo.HeaderLogoBadgeRadius,
+                    "Header logo badge must grow monotonically with DPI");
+                Assert(hi.HeaderLogo.Width > lo.HeaderLogo.Width && hi.HeaderLogo.Height > lo.HeaderLogo.Height && hi.HeaderLogo.X > lo.HeaderLogo.X,
+                    "Header logo must grow monotonically with DPI");
+                Assert(hi.FpsCardStar.Width > lo.FpsCardStar.Width && hi.FpsCardStar.Y > lo.FpsCardStar.Y,
+                    "FPS card star must grow monotonically with DPI");
+                Assert(hi.EngineCardStar.Width > lo.EngineCardStar.Width && hi.EngineCardStar.Y > lo.EngineCardStar.Y,
+                    "Engine card star must grow monotonically with DPI");
+                Assert(hi.HeroClipRadius > lo.HeroClipRadius && hi.HeroVignette.Height > lo.HeroVignette.Height,
+                    "Hero clip radius & vignette height must grow monotonically with DPI");
+                Assert(hi.HeroStatusPill.Width > lo.HeroStatusPill.Width && hi.HeroStatusPill.Height > lo.HeroStatusPill.Height &&
+                       hi.HeroStatusPillRadius > lo.HeroStatusPillRadius && hi.HeroStatusDot.Width > lo.HeroStatusDot.Width &&
+                       hi.HeroStatusText.Width > lo.HeroStatusText.Width,
+                    "Hero status pill, dot, and text must grow monotonically with DPI");
+                Assert(hi.WindowOutlineRadius > lo.WindowOutlineRadius,
+                    "Window outline radius must grow monotonically with DPI");
+                Assert(hi.FpsUnitLocationUnlimited.X > lo.FpsUnitLocationUnlimited.X &&
+                       hi.FpsUnitLocationTwoDigit.X > lo.FpsUnitLocationTwoDigit.X &&
+                       hi.FpsUnitLocationThreeDigit.X > lo.FpsUnitLocationThreeDigit.X &&
+                       hi.FpsUnitLocationThreeDigit.Y > lo.FpsUnitLocationThreeDigit.Y,
+                    "FPS unit label locations must scale monotonically with DPI");
+
+                Assert(toggleBadgeLayouts[i + 1].ToggleInset > toggleBadgeLayouts[i].ToggleInset &&
+                       toggleBadgeLayouts[i + 1].BadgeIconRect.Width > toggleBadgeLayouts[i].BadgeIconRect.Width &&
+                       toggleBadgeLayouts[i + 1].TitleRect.Height > toggleBadgeLayouts[i].TitleRect.Height &&
+                       toggleBadgeLayouts[i + 1].SubtitleRect.Top > toggleBadgeLayouts[i].SubtitleRect.Top,
+                    "CozyToggleCardLayout must grow monotonically with DPI");
+            }
+
+            // Invalid scale inputs normalize safely to 1.0f
+            foreach (float badScale in new float[] { 0f, -1.5f, float.NaN, float.PositiveInfinity })
+            {
+                MainFormDecorLayout norm = MainFormDecorLayout.Compute(badScale, 68, 772, 430, 296, 276, 126, 80f);
+                AssertEqual(1.0f, norm.DpiScale, "Invalid MainFormDecorLayout scale must normalize to 1.0f");
+                CozyToggleCardLayout normCard = CozyToggleCardLayout.Compute(badScale, 209, 96, 42, true);
+                AssertEqual(1.0f, normCard.DpiScale, "Invalid CozyToggleCardLayout scale must normalize to 1.0f");
+            }
+        }
+
+        private static void TestMainFormFpsFieldAndOverlayScaledRender()
+        {
+            RunOnStaThread(delegate()
+            {
+                string prevLang = L10n.CurrentLanguage;
+                string distConfigPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.ini");
+                bool distConfigExistedBefore = File.Exists(distConfigPath);
+
+                try
+                {
+                    L10n.CurrentLanguage = L10n.LangEn;
+
+                    // Part 1: Verify _numFps inside MainForm is hosted in CozyField matching _cardFps PastelSage
+                    MainForm mainRef = null;
+                    using (var main = new MainForm())
+                    {
+                        mainRef = main;
+                        main.SuppressRuntimeTimersForScreenshot = true;
+                        main.StartPosition = FormStartPosition.Manual;
+                        main.Location = new Point(-32000, -32000);
+                        main.ShowInTaskbar = false;
+                        main.Show();
+                        main.Refresh();
+
+                        NumericUpDown numFps = main.FpsNumericControl;
+                        CozyField fpsField = main.FpsInputField;
+                        var cardFps = GetPrivateField<CozyCard>(main, "_cardFps");
+                        var lblFpsBig = GetPrivateField<Label>(main, "_lblFpsBig");
+                        var lblFpsUnit = GetPrivateField<Label>(main, "_lblFpsUnit");
+                        var sliderFps = GetPrivateField<CozySlider>(main, "_sliderFps");
+
+                        Assert(numFps != null, "MainForm.FpsNumericControl must not be null");
+                        Assert(fpsField != null, "MainForm.FpsInputField must not be null");
+                        Assert(ReferenceEquals(numFps.Parent, fpsField),
+                            "_numFps must be hosted inside CozyField rather than directly on _cardFps");
+                        Assert(ReferenceEquals(fpsField.Parent, cardFps),
+                            "CozyField hosting _numFps must be a child of _cardFps");
+                        AssertEqual(BorderStyle.None, numFps.BorderStyle,
+                            "_numFps must use BorderStyle.None inside CozyField (not bare FixedSingle)");
+                        AssertEqual(CozyTheme.FieldFill, numFps.BackColor,
+                            "_numFps BackColor must match CozyTheme.FieldFill");
+                        AssertEqual(CozyTheme.PastelSage, fpsField.BackColor,
+                            "CozyField outer BackColor must match _cardFps PastelSage to avoid square corner artifacts");
+                        AssertEqual(CozyTheme.PastelSage, cardFps.CardColor,
+                            "_cardFps CardColor sanity check");
+
+                        // Geometry checks on the live form (valid at any host DPI)
+                        Rectangle cardRect = cardFps.ClientRectangle;
+                        Rectangle fieldBounds = fpsField.Bounds;
+                        Assert(cardRect.Contains(fieldBounds),
+                            "CozyField must lie completely inside _cardFps client bounds");
+                        Assert(!fieldBounds.IntersectsWith(lblFpsBig.Bounds),
+                            "CozyField must not overlap _lblFpsBig");
+                        Assert(!fieldBounds.IntersectsWith(lblFpsUnit.Bounds),
+                            "CozyField must not overlap _lblFpsUnit");
+                        Assert(!fieldBounds.IntersectsWith(sliderFps.Bounds),
+                            "CozyField must not overlap _sliderFps");
+
+                        RectangleF starRect = MainFormDecorLayout.ComputeFpsCardStarRect(
+                            CozyTheme.DpiScale(cardFps), cardFps.Width);
+                        RectangleF fieldRectF = new RectangleF(fieldBounds.X, fieldBounds.Y, fieldBounds.Width, fieldBounds.Height);
+                        Assert(RectangleF.Intersect(starRect, fieldRectF).IsEmpty,
+                            "CozyField must not overlap FPS card mint star decoration");
+
+                        // Render the full MainForm via DrawToBitmap to confirm zero paint exceptions
+                        using (var bmp = new Bitmap(main.Width, main.Height))
+                        {
+                            main.DrawToBitmap(bmp, new Rectangle(0, 0, main.Width, main.Height));
+                            Assert(HasMultipleRgbColors(bmp), "MainForm DrawToBitmap should paint dashboard cleanly");
+                        }
+
+                        main.Hide();
+                    }
+                    Assert(mainRef.IsDisposed, "MainForm disposed cleanly");
+
+                    if (!distConfigExistedBefore)
+                        Assert(!File.Exists(distConfigPath), "MainForm inspection test must not create config.ini in dist/");
+
+                    // Part 2: FpsOverlayForm.RenderHudBitmap() at 100%, 125%, and 150% DPI scales
+                    using (var overlay = new FpsOverlayForm())
+                    {
+                        var activeMetrics = new FpsMetrics
+                        {
+                            CurrentFps = 143.8,
+                            FrameTimeMs = 6.95,
+                            OnePercentLowFps = 132.0,
+                            HasRecentFrames = true,
+                            IsEtwActive = true
+                        };
+                        overlay.UpdateDisplay(activeMetrics, 144, false);
+
+                        float[] scales = new float[] { 1.0f, 1.25f, 1.5f };
+                        // Matches FpsOverlayForm.Px (Math.Round with MidpointRounding.ToEven: 186*1.25=232.5->232, 78*1.25=97.5->98)
+                        int[] expectedWidths = new int[] { 186, 232, 279 };
+                        int[] expectedHeights = new int[] { 78, 98, 117 };
+                        int prevW = 0;
+                        int prevH = 0;
+
+                        for (int i = 0; i < scales.Length; i++)
+                        {
+                            InvokePrivateMethod(overlay, "ApplyScale", scales[i]);
+                            using (Bitmap hud = overlay.RenderHudBitmap())
+                            {
+                                Assert(hud != null, "RenderHudBitmap must return non-null bitmap");
+                                AssertEqual(PixelFormat.Format32bppArgb, hud.PixelFormat, "HUD bitmap pixel format");
+                                AssertEqual(expectedWidths[i], hud.Width, "HUD width at scale " + scales[i]);
+                                AssertEqual(expectedHeights[i], hud.Height, "HUD height at scale " + scales[i]);
+                                Assert(hud.Width > prevW && hud.Height > prevH,
+                                    "HUD bitmap dimensions must increase monotonically with DPI scale");
+
+                                if (scales[i] != 1.0f)
+                                {
+                                    Assert(Math.Abs(hud.HorizontalResolution - 96f * scales[i]) < 0.5f,
+                                        "HUD bitmap DPI metadata must match scale " + scales[i]);
+                                }
+
+                                int opaquePixels = CountNonTransparentPixels(hud);
+                                Assert(opaquePixels > 100, "HUD bitmap must render visible glyphs at scale " + scales[i]);
+
+                                prevW = hud.Width;
+                                prevH = hud.Height;
+                            }
+                        }
+
+                        // Pinned, unlimited, idle, and ETW-error HUD states all render cleanly
+                        overlay.SetPinned(true);
+                        overlay.UpdateDisplay(activeMetrics, 144, true);
+                        using (Bitmap bmpPinnedMax = overlay.RenderHudBitmap())
+                            Assert(CountNonTransparentPixels(bmpPinnedMax) > 50, "Pinned Unlimited HUD renders cleanly");
+
+                        overlay.SetPinned(false);
+                        var etwErrMetrics = new FpsMetrics
+                        {
+                            HasRecentFrames = false,
+                            IsEtwActive = false,
+                            ErrorMessage = "Access denied"
+                        };
+                        overlay.UpdateDisplay(etwErrMetrics, 120, false);
+                        using (Bitmap bmpErr = overlay.RenderHudBitmap())
+                            Assert(CountNonTransparentPixels(bmpErr) > 50, "Idle/ETW-error HUD renders cleanly");
+                    }
+                }
+                finally
+                {
+                    L10n.CurrentLanguage = prevLang;
+                }
+            });
         }
     }
 }

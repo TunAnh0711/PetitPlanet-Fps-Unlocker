@@ -4,6 +4,24 @@
 
 > Ghi chú: các mục từ `1.1.0` trở đi được ghi bằng tiếng Việt (ngôn ngữ chính của bản fork này); các mục `1.0.1` / `1.0.0` giữ nguyên tiếng Trung như bản gốc.
 
+## [1.3.2] - 2026-12-06
+
+Bản phát hành hoàn thiện đồng bộ giao diện DPI cao, thay logo header mới, dọn cấu hình cũ, thống nhất tên tệp phát hành và mở rộng kiểm thử UI/Win32 offline.
+
+### Thay đổi (Changed)
+- **Logo header mới**: thay `src/Assets/logo_petit.png` bằng wordmark `PETIT PLANET` kèm mầm xanh (`584×224`, nền trong suốt) đặt trong khung pill kem (`HeaderLogoBadge`) đồng màu mascot bên thanh trái; dịch vị trí tiêu đề sang `x=144` và cập nhật ảnh `docs/menu_main.png`.
+- **Ô nhập FPS bo tròn trên màn hình chính**: bọc `_numFps` trong `CozyField` cùng màu nền ngoài `PastelSage` để hoà liền mạch vào thẻ mục tiêu FPS (bỏ viền vuông `FixedSingle` cũ), đồng bộ với hộp thoại Cài đặt.
+- **Scale DPI cao cho toàn bộ trang trí vẽ tay**: tách logic tính toạ độ thuần xác định `MainFormDecorLayout` (`src/MainForm.cs`) và `CozyToggleCardLayout` (`src/CozyControls.cs`) theo `CozyTheme.DpiScale` cho avatar rail, logo header, sao thẻ FPS/engine, ảnh hero (bo góc, vignette, pill trạng thái), viền cửa sổ, nhãn đơn vị FPS và `CozyToggleCard` — hiển thị cân đối ở 100% / 125% / 150% DPI.
+- **Dọn key cũ `OverlayCorner`**: gỡ thuộc tính `OverlayCorner`, `ClampOverlayCorner` và việc ghi `OverlayCorner=` khỏi `AppConfig` và `Program.cs`; `AppConfig.ParseLines` âm thầm bỏ qua dòng `OverlayCorner=...` trong `config.ini` cũ mà không báo cảnh báo.
+- **Thống nhất một tệp `.exe` duy nhất (`PetitPlanetFpsUnlocker.exe`)**: xoá `PetitPlanetFpsUnlocker_Unified.exe*` khỏi `dist/`, cập nhật `.github/workflows/build.yml`, `.github/RELEASE_BODY.md` và `README*.md` để chỉ build, băm SHA256 và phát hành `PetitPlanetFpsUnlocker.exe`.
+- **Nâng phiên bản lên `1.3.2`** (`AssemblyInfo.cs`, `app.manifest`, `DiagLogger.ToolVersion`) và render lại 4 ảnh chụp trong `docs/`.
+
+### Sửa lỗi (Fixed)
+- **`CozyCard.OnPaint` không gọi `base.OnPaint(e)`**: khắc phục để các handler `Paint` trang trí (sao trên thẻ FPS & thẻ engine) luôn được vẽ đúng; đồng thời đồng bộ vị trí toggle của `CozyToggleCard` khi thay đổi DPI và giải phóng đầy đủ `StringFormat`.
+
+### Công cụ & kiểm thử (Tooling & Tests)
+- **73/73 bài kiểm thử offline** (`+6` bài mới `R2-01..R2-06` trong `tests/SelfTests.cs` & `scripts/test.ps1`): kiểm thử không tương tác trên STA cho `SettingsForm` (nạp, loại trừ lẫn nhau các tuỳ chọn hiển thị, lưu, `LanguageChanged`, `Dispose`), `CozyDropdown` (items, clamp index, sự kiện, `DrawToBitmap`), vòng đời Win32 `RegisterHotKey`/`UnregisterHotKey`/`WM_HOTKEY` & `MainForm`, dọn `OverlayCorner`, kiểm định đơn điệu `MainFormDecorLayout` & `CozyToggleCardLayout` ở 100%/125%/150% DPI, xác nhận `_numFps` nằm trong `CozyField` và render `FpsOverlayForm` theo tỉ lệ DPI.
+
 ## [1.3.0] - 2026-12-05
 
 Bản phát hành làm lại tài liệu, không đổi logic engine.

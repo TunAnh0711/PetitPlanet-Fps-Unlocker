@@ -125,7 +125,6 @@ namespace PetitPlanetFpsUnlocker
         public bool PowerSave { get; set; }
         public int BackgroundFps { get; set; }
         public bool ShowFpsOverlay { get; set; }
-        public int OverlayCorner { get; set; }
         public int ProcessPriority { get; set; }
         public bool BorderlessWindow { get; set; }
         public bool FullscreenMode { get; set; }
@@ -155,7 +154,6 @@ namespace PetitPlanetFpsUnlocker
             PowerSave = false;
             BackgroundFps = DefaultBackgroundFps;
             ShowFpsOverlay = false;
-            OverlayCorner = 0;
             ProcessPriority = DefaultProcessPriority;
             BorderlessWindow = false;
             FullscreenMode = false;
@@ -203,15 +201,6 @@ namespace PetitPlanetFpsUnlocker
             if (monitor > 8)
                 return 8;
             return monitor;
-        }
-
-        public static int ClampOverlayCorner(int corner)
-        {
-            if (corner < 0)
-                return 0;
-            if (corner > 3)
-                return 3;
-            return corner;
         }
 
         public static int ClampResolution(int pixels, int fallback)
@@ -963,16 +952,8 @@ namespace PetitPlanetFpsUnlocker
                         break;
 
                     case "OverlayCorner":
-                        int corner;
-                        if (int.TryParse(val, out corner) && corner >= 0 && corner <= 3)
-                        {
-                            cfg.OverlayCorner = corner;
-                            validKeyCount++;
-                        }
-                        else
-                        {
-                            hasInvalidEntries = true;
-                        }
+                        // Legacy key from <= 1.3.0; silently ignore so old config.ini files load without warning.
+                        validKeyCount++;
                         break;
 
                     case "ProcessPriority":
@@ -1083,9 +1064,6 @@ namespace PetitPlanetFpsUnlocker
             int safeBgFps = ClampBackgroundFps(BackgroundFps);
             BackgroundFps = safeBgFps;
 
-            int safeOverlayCorner = ClampOverlayCorner(OverlayCorner);
-            OverlayCorner = safeOverlayCorner;
-
             int safePriority = ClampPriority(ProcessPriority);
             ProcessPriority = safePriority;
 
@@ -1117,7 +1095,6 @@ namespace PetitPlanetFpsUnlocker
             sb.AppendLine("PowerSave=" + PowerSave);
             sb.AppendLine("BackgroundFps=" + safeBgFps);
             sb.AppendLine("ShowFpsOverlay=" + ShowFpsOverlay);
-            sb.AppendLine("OverlayCorner=" + safeOverlayCorner);
             sb.AppendLine("ProcessPriority=" + safePriority);
             sb.AppendLine("BorderlessWindow=" + BorderlessWindow);
             sb.AppendLine("FullscreenMode=" + FullscreenMode);

@@ -33,14 +33,14 @@ Unlocks the frame rate of **Petit Planet (星布谷地)** on Windows — Global 
 ## Install
 
 - **Windows 10/11 64-bit**, Administrator rights, .NET Framework 4.8 (built in) — a single `.exe`.
-- Grab `PetitPlanetFpsUnlocker_Unified.exe` + `.sha256` from **Releases**, verify the hash, then run:
+- Grab `PetitPlanetFpsUnlocker.exe` + `.sha256` from **Releases**, verify the hash, then run:
 
 ```powershell
-(Get-FileHash .\PetitPlanetFpsUnlocker_Unified.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-Get-Content .\PetitPlanetFpsUnlocker_Unified.exe.sha256
+(Get-FileHash .\PetitPlanetFpsUnlocker.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+Get-Content .\PetitPlanetFpsUnlocker.exe.sha256
 ```
 
-- Build it yourself: `powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1` — no Visual Studio needed. Offline tests: `.\scripts\test.ps1` (67/67).
+- Build it yourself: `powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1` — no Visual Studio needed. Offline tests: `.\scripts\test.ps1` (73/73).
 
 ## Usage
 

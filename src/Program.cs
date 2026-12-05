@@ -123,7 +123,6 @@ namespace PetitPlanetFpsUnlocker
                 AutoAttach = true,
                 BackgroundFps = 10,
                 ShowFpsOverlay = true,
-                OverlayCorner = 0,
                 ProcessPriority = 3,
                 BorderlessWindow = true,
                 FullscreenMode = false,

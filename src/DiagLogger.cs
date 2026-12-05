@@ -11,7 +11,7 @@ namespace PetitPlanetFpsUnlocker
     /// </summary>
     public static class DiagLogger
     {
-        public const string ToolVersion = "1.3.0";
+        public const string ToolVersion = "1.3.2";
         internal const long MaxLogFileBytes = 256 * 1024;
 
         private static readonly object _logLock = new object();

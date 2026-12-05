@@ -48,6 +48,7 @@ namespace PetitPlanetFpsUnlocker
         private Label _lblFpsHeader;
         private Label _lblFpsBig;
         private Label _lblFpsUnit;
+        private CozyField _numFpsField;
         private NumericUpDown _numFps;
         private CozySlider _sliderFps;
 
@@ -115,7 +116,11 @@ namespace PetitPlanetFpsUnlocker
 
         private bool _draggingWindow;
         private Point _dragStart;
+        private bool _hasLoaded;
         internal bool SuppressRuntimeTimersForScreenshot;
+
+        internal CozyField FpsInputField { get { return _numFpsField; } }
+        internal NumericUpDown FpsNumericControl { get { return _numFps; } }
 
         public MainForm()
         {
@@ -157,6 +162,8 @@ namespace PetitPlanetFpsUnlocker
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            _hasLoaded = true;
+            UpdateBigFpsDisplay();
 
             // Applied after auto-scaling so the radius matches the final window size.
             CozyTheme.ApplyRoundedRegion(this, 26);
@@ -303,7 +310,7 @@ namespace PetitPlanetFpsUnlocker
 
             _lblBrandTitle = new Label
             {
-                Location = new Point(92, 9),
+                Location = new Point(144, 9),
                 AutoSize = true,
                 ForeColor = CozyTheme.InkOnDark,
                 BackColor = Color.Transparent,
@@ -317,7 +324,7 @@ namespace PetitPlanetFpsUnlocker
 
             _lblBrandSub = new Label
             {
-                Location = new Point(94, 44),
+                Location = new Point(146, 44),
                 AutoSize = true,
                 ForeColor = Color.FromArgb(178, 245, 239, 220),
                 BackColor = Color.Transparent,
@@ -404,7 +411,7 @@ namespace PetitPlanetFpsUnlocker
                 Text = "FPS",
                 Font = TrackFont(CozyTheme.CreateDisplayFont(10f)),
                 ForeColor = CozyTheme.MeadowGreenDark,
-                Location = new Point(110, 62),
+                Location = new Point(110, 60),
                 AutoSize = true,
                 BackColor = Color.Transparent,
                 UseCompatibleTextRendering = true,
@@ -417,10 +424,6 @@ namespace PetitPlanetFpsUnlocker
                 Minimum = AppConfig.MinFps,
                 Maximum = AppConfig.MaxFps,
                 Increment = 5,
-                Location = new Point(leftW - 92, 48),
-                Size = new Size(74, 28),
-                BorderStyle = BorderStyle.FixedSingle,
-                BackColor = CozyTheme.CardWhite,
                 ForeColor = CozyTheme.InkPrimary,
                 Font = TrackFont(CozyTheme.CreateDisplayFont(10f)),
                 TextAlign = HorizontalAlignment.Center
@@ -431,7 +434,10 @@ namespace PetitPlanetFpsUnlocker
                     SetTargetFps((int)_numFps.Value, save: true);
             };
             _numFps.Leave += (s, e) => { CommitPendingFpsInput(); FlushPendingConfigSave(); };
-            _cardFps.Controls.Add(_numFps);
+            _numFpsField = CozyField.Host(_numFps, 90, 36, leftW - 104, 45);
+            // Match _cardFps.CardColor so the rounded pill's outer corners blend seamlessly into the sage card.
+            _numFpsField.BackColor = CozyTheme.PastelSage;
+            _cardFps.Controls.Add(_numFpsField);
 
             _sliderFps = new CozySlider
             {
@@ -710,22 +716,23 @@ namespace PetitPlanetFpsUnlocker
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
 
+            float scale = CozyTheme.DpiScale(_railPanel);
+
             // Right subtle divider line
             using (var pen = new Pen(Color.FromArgb(38, 245, 239, 220), 1f))
                 g.DrawLine(pen, _railPanel.Width - 1, 0, _railPanel.Width - 1, _railPanel.Height);
 
             // Cute Aqibao mascot badge at top of rail
-            RectangleF halo = new RectangleF(12f, 18f, 44f, 44f);
+            RectangleF halo = MainFormDecorLayout.ComputeRailMascotHalo(scale, _railPanel.Width);
             using (var b = new SolidBrush(Color.FromArgb(241, 235, 215)))
                 g.FillEllipse(b, halo);
 
             Image mascot = CozyTheme.GetAssetImage("aqibao.png");
             if (mascot != null)
             {
-                float scale = Math.Min(36f / mascot.Width, 36f / mascot.Height);
-                float mw = mascot.Width * scale;
-                float mh = mascot.Height * scale;
-                g.DrawImage(mascot, halo.X + (halo.Width - mw) / 2f, halo.Y + (halo.Height - mh) / 2f, mw, mh);
+                RectangleF mascotRect = MainFormDecorLayout.ComputeRailMascotImageRect(scale, _railPanel.Width, mascot.Width, mascot.Height);
+                if (mascotRect.Width > 0f && mascotRect.Height > 0f)
+                    g.DrawImage(mascot, mascotRect);
             }
         }
 
@@ -735,13 +742,25 @@ namespace PetitPlanetFpsUnlocker
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
+            Control header = sender as Control;
+            float scale = CozyTheme.DpiScale(header ?? (Control)this);
+            int headerWidth = header != null ? header.Width : Math.Max(0, ClientSize.Width - _railPanel.Width);
+
+            RectangleF badgeRect = MainFormDecorLayout.ComputeHeaderLogoBadgeRect(scale, headerWidth);
+            if (badgeRect.Width > 0f && badgeRect.Height > 0f)
+            {
+                float badgeRadius = MainFormDecorLayout.ComputeHeaderLogoBadgeRadius(scale);
+                using (GraphicsPath badgePath = CozyTheme.CreateRoundedRectPath(badgeRect, badgeRadius))
+                using (var badgeBrush = new SolidBrush(CozyTheme.CardWhite))
+                    g.FillPath(badgeBrush, badgePath);
+            }
+
             Image logo = CozyTheme.GetAssetImage("logo_petit.png");
             if (logo != null)
             {
-                float maxH = 56f;
-                float scale = maxH / logo.Height;
-                float drawW = logo.Width * scale;
-                g.DrawImage(logo, 16f, 11f, drawW, maxH);
+                RectangleF logoRect = MainFormDecorLayout.ComputeHeaderLogoRect(scale, headerWidth, logo.Width, logo.Height);
+                if (logoRect.Width > 0f && logoRect.Height > 0f)
+                    g.DrawImage(logo, logoRect);
             }
         }
 
@@ -750,8 +769,11 @@ namespace PetitPlanetFpsUnlocker
             Image star = CozyTheme.GetAssetImage("star_mint.png");
             if (star != null)
             {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                e.Graphics.DrawImage(star, _cardFps.Width - 144, 14, 34, 34);
+                RectangleF starRect = MainFormDecorLayout.ComputeFpsCardStarRect(CozyTheme.DpiScale(_cardFps), _cardFps.Width);
+                if (starRect.Width > 0f && starRect.Height > 0f)
+                    e.Graphics.DrawImage(star, starRect);
             }
         }
 
@@ -760,8 +782,11 @@ namespace PetitPlanetFpsUnlocker
             Image star = CozyTheme.GetAssetImage("star_gold.png");
             if (star != null)
             {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                e.Graphics.DrawImage(star, _cardEngine.Width - 36, 8, 24, 24);
+                RectangleF starRect = MainFormDecorLayout.ComputeEngineCardStarRect(CozyTheme.DpiScale(_cardEngine), _cardEngine.Width);
+                if (starRect.Width > 0f && starRect.Height > 0f)
+                    e.Graphics.DrawImage(star, starRect);
             }
         }
 
@@ -773,7 +798,12 @@ namespace PetitPlanetFpsUnlocker
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
             RectangleF bounds = new RectangleF(0f, 0f, _heroArtBox.Width, _heroArtBox.Height);
-            using (GraphicsPath clip = CozyTheme.CreateRoundedRectPath(bounds, 16f))
+            if (bounds.Width <= 0f || bounds.Height <= 0f)
+                return;
+
+            float scale = CozyTheme.DpiScale(_heroArtBox);
+            float clipRadius = MainFormDecorLayout.ComputeHeroClipRadius(scale);
+            using (GraphicsPath clip = CozyTheme.CreateRoundedRectPath(bounds, clipRadius))
             {
                 g.SetClip(clip);
                 Image hero = CozyTheme.GetAssetImage("hero_card.png");
@@ -788,30 +818,44 @@ namespace PetitPlanetFpsUnlocker
                 }
 
                 // Subtle bottom vignette for warmth
-                using (var grad = new LinearGradientBrush(
-                    new RectangleF(0, bounds.Height - 40f, bounds.Width, 40f),
-                    Color.FromArgb(0, 24, 34, 48),
-                    Color.FromArgb(110, 24, 34, 48),
-                    LinearGradientMode.Vertical))
+                RectangleF vignette = MainFormDecorLayout.ComputeHeroVignetteRect(scale, _heroArtBox.Width, _heroArtBox.Height);
+                if (vignette.Width > 0f && vignette.Height > 0f)
                 {
-                    g.FillRectangle(grad, 0, bounds.Height - 40f, bounds.Width, 40f);
+                    using (var grad = new LinearGradientBrush(
+                        vignette,
+                        Color.FromArgb(0, 24, 34, 48),
+                        Color.FromArgb(110, 24, 34, 48),
+                        LinearGradientMode.Vertical))
+                    {
+                        g.FillRectangle(grad, vignette);
+                    }
                 }
 
                 // Floating cozy status pill at top-left
                 using (Font pillFont = CozyTheme.CreateSemiBoldFont(7.8f))
                 {
                     SizeF ts = g.MeasureString(_heroStatusText, pillFont);
-                    RectangleF pill = new RectangleF(8f, 8f, Math.Min(bounds.Width - 16f, ts.Width + 24f), 22f);
-                    using (GraphicsPath pp = CozyTheme.CreateRoundedRectPath(pill, 11f))
-                    using (var pb = new SolidBrush(Color.FromArgb(236, 255, 255, 255)))
-                        g.FillPath(pb, pp);
+                    RectangleF pill = MainFormDecorLayout.ComputeHeroStatusPillRect(scale, _heroArtBox.Width, ts.Width);
+                    float pillRadius = MainFormDecorLayout.ComputeHeroStatusPillRadius(scale);
+                    RectangleF dot = MainFormDecorLayout.ComputeHeroStatusDotRect(scale, pill);
+                    RectangleF textRect = MainFormDecorLayout.ComputeHeroStatusTextRect(scale, pill);
 
-                    using (var dotBrush = new SolidBrush(_heroStatusColor))
-                        g.FillEllipse(dotBrush, pill.X + 7f, pill.Y + 7f, 8f, 8f);
+                    if (pill.Width > 0f && pill.Height > 0f)
+                    {
+                        using (GraphicsPath pp = CozyTheme.CreateRoundedRectPath(pill, pillRadius))
+                        using (var pb = new SolidBrush(Color.FromArgb(236, 255, 255, 255)))
+                            g.FillPath(pb, pp);
 
-                    using (var tb = new SolidBrush(CozyTheme.InkPrimary))
-                    using (var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                        g.DrawString(_heroStatusText, pillFont, tb, new RectangleF(pill.X + 18f, pill.Y, pill.Width - 22f, pill.Height), sf);
+                        using (var dotBrush = new SolidBrush(_heroStatusColor))
+                            g.FillEllipse(dotBrush, dot);
+
+                        if (textRect.Width > 0f)
+                        {
+                            using (var tb = new SolidBrush(CozyTheme.InkPrimary))
+                            using (var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                                g.DrawString(_heroStatusText, pillFont, tb, textRect, sf);
+                        }
+                    }
                 }
 
                 g.ResetClip();
@@ -822,7 +866,8 @@ namespace PetitPlanetFpsUnlocker
         {
             base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (GraphicsPath p = CozyTheme.CreateRoundedRectPath(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 26f))
+            float outlineRadius = MainFormDecorLayout.ComputeWindowOutlineRadius(CozyTheme.DpiScale(this));
+            using (GraphicsPath p = CozyTheme.CreateRoundedRectPath(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), outlineRadius))
             using (var pen = new Pen(Color.FromArgb(64, 245, 239, 220), 1.5f))
                 e.Graphics.DrawPath(pen, p);
         }
@@ -1114,19 +1159,32 @@ namespace PetitPlanetFpsUnlocker
             _toolTip.SetToolTip(_lblPathPill, fullPath);
         }
 
+        private float CurrentLayoutScale()
+        {
+            // Before OnLoad, WinForms has not run PerformAutoScale() yet, so child control
+            // bounds are still in 96-DPI design pixels. Scaling dynamic Locations early would
+            // cause PerformAutoScale() to scale them a second time.
+            if (!_hasLoaded)
+                return 1f;
+
+            return CozyTheme.DpiScale(this);
+        }
+
         private void UpdateBigFpsDisplay()
         {
+            float scale = CurrentLayoutScale();
             if (_config.UnlimitedFps)
             {
                 _lblFpsBig.Text = "\u221E";
                 _lblFpsUnit.Text = "MAX";
-                _lblFpsUnit.Location = new Point(62, 60);
+                _lblFpsUnit.Location = MainFormDecorLayout.ComputeFpsUnitLocation(scale, true, 1);
             }
             else
             {
-                _lblFpsBig.Text = _config.TargetFps.ToString(CultureInfo.InvariantCulture);
+                string fpsText = _config.TargetFps.ToString(CultureInfo.InvariantCulture);
+                _lblFpsBig.Text = fpsText;
                 _lblFpsUnit.Text = "FPS";
-                _lblFpsUnit.Location = new Point(_lblFpsBig.Text.Length >= 3 ? 110 : 84, 60);
+                _lblFpsUnit.Location = MainFormDecorLayout.ComputeFpsUnitLocation(scale, false, fpsText.Length);
             }
         }
 
@@ -2177,6 +2235,8 @@ namespace PetitPlanetFpsUnlocker
         {
             base.OnDpiChanged(e);
             CozyTheme.ApplyRoundedRegion(this, 26);
+            UpdateBigFpsDisplay();
+            Invalidate(true);
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -2241,6 +2301,224 @@ namespace PetitPlanetFpsUnlocker
                 timer.Dispose();
                 timer = null;
             }
+        }
+    }
+
+    /// <summary>
+    /// Pure, deterministic DPI-scaled layout geometry for hand-drawn decorations and
+    /// dynamically positioned elements in <see cref="MainForm"/>.
+    /// </summary>
+    internal sealed class MainFormDecorLayout
+    {
+        public const int DefaultLogoWidth = 584;
+        public const int DefaultLogoHeight = 224;
+        public const int DefaultMascotWidth = 120;
+        public const int DefaultMascotHeight = 87;
+
+        public float DpiScale { get; private set; }
+        public RectangleF RailMascotHalo { get; private set; }
+        public float RailMascotMaxSize { get; private set; }
+        public RectangleF RailMascotImage { get; private set; }
+        public RectangleF HeaderLogoBadge { get; private set; }
+        public float HeaderLogoBadgeRadius { get; private set; }
+        public RectangleF HeaderLogo { get; private set; }
+        public RectangleF FpsCardStar { get; private set; }
+        public RectangleF EngineCardStar { get; private set; }
+        public float HeroClipRadius { get; private set; }
+        public RectangleF HeroVignette { get; private set; }
+        public RectangleF HeroStatusPill { get; private set; }
+        public float HeroStatusPillRadius { get; private set; }
+        public RectangleF HeroStatusDot { get; private set; }
+        public RectangleF HeroStatusText { get; private set; }
+        public float WindowOutlineRadius { get; private set; }
+        public Point FpsUnitLocationUnlimited { get; private set; }
+        public Point FpsUnitLocationTwoDigit { get; private set; }
+        public Point FpsUnitLocationThreeDigit { get; private set; }
+
+        private static float NormalizeScale(float dpiScale)
+        {
+            if (dpiScale <= 0f || float.IsNaN(dpiScale) || float.IsInfinity(dpiScale))
+                return 1f;
+            return dpiScale;
+        }
+
+        internal static MainFormDecorLayout Compute(
+            float dpiScale,
+            int railWidth,
+            int headerWidth,
+            int fpsCardWidth,
+            int engineCardWidth,
+            int heroWidth,
+            int heroHeight,
+            float pillTextWidth)
+        {
+            float s = NormalizeScale(dpiScale);
+            RectangleF pill = ComputeHeroStatusPillRect(s, heroWidth, pillTextWidth);
+
+            return new MainFormDecorLayout
+            {
+                DpiScale = s,
+                RailMascotHalo = ComputeRailMascotHalo(s, railWidth),
+                RailMascotMaxSize = ComputeRailMascotMaxSize(s),
+                RailMascotImage = ComputeRailMascotImageRect(s, railWidth, DefaultMascotWidth, DefaultMascotHeight),
+                HeaderLogoBadge = ComputeHeaderLogoBadgeRect(s, headerWidth),
+                HeaderLogoBadgeRadius = ComputeHeaderLogoBadgeRadius(s),
+                HeaderLogo = ComputeHeaderLogoRect(s, headerWidth, DefaultLogoWidth, DefaultLogoHeight),
+                FpsCardStar = ComputeFpsCardStarRect(s, fpsCardWidth),
+                EngineCardStar = ComputeEngineCardStarRect(s, engineCardWidth),
+                HeroClipRadius = ComputeHeroClipRadius(s),
+                HeroVignette = ComputeHeroVignetteRect(s, heroWidth, heroHeight),
+                HeroStatusPill = pill,
+                HeroStatusPillRadius = ComputeHeroStatusPillRadius(s),
+                HeroStatusDot = ComputeHeroStatusDotRect(s, pill),
+                HeroStatusText = ComputeHeroStatusTextRect(s, pill),
+                WindowOutlineRadius = ComputeWindowOutlineRadius(s),
+                FpsUnitLocationUnlimited = ComputeFpsUnitLocation(s, true, 1),
+                FpsUnitLocationTwoDigit = ComputeFpsUnitLocation(s, false, 2),
+                FpsUnitLocationThreeDigit = ComputeFpsUnitLocation(s, false, 3)
+            };
+        }
+
+        internal static RectangleF ComputeRailMascotHalo(float dpiScale, int railWidth)
+        {
+            float s = NormalizeScale(dpiScale);
+            float haloSize = 44f * s;
+            float haloX = (railWidth - haloSize) / 2f;
+            float haloY = 18f * s;
+            return new RectangleF(haloX, haloY, haloSize, haloSize);
+        }
+
+        internal static float ComputeRailMascotMaxSize(float dpiScale)
+        {
+            return 36f * NormalizeScale(dpiScale);
+        }
+
+        internal static RectangleF ComputeRailMascotImageRect(float dpiScale, int railWidth, int imageWidth, int imageHeight)
+        {
+            float s = NormalizeScale(dpiScale);
+            RectangleF halo = ComputeRailMascotHalo(s, railWidth);
+            float maxBox = ComputeRailMascotMaxSize(s);
+
+            if (imageWidth <= 0 || imageHeight <= 0)
+                return new RectangleF(halo.X + (halo.Width - maxBox) / 2f, halo.Y + (halo.Height - maxBox) / 2f, maxBox, maxBox);
+
+            float fit = Math.Min(maxBox / imageWidth, maxBox / imageHeight);
+            float mw = imageWidth * fit;
+            float mh = imageHeight * fit;
+            return new RectangleF(halo.X + (halo.Width - mw) / 2f, halo.Y + (halo.Height - mh) / 2f, mw, mh);
+        }
+
+        internal static RectangleF ComputeHeaderLogoBadgeRect(float dpiScale, int headerWidth)
+        {
+            float s = NormalizeScale(dpiScale);
+            float x = 16f * s;
+            float y = 14f * s;
+            float w = 116f * s;
+            float h = 48f * s;
+            if (headerWidth > 0 && x + w > headerWidth)
+                w = Math.Max(0f, headerWidth - x);
+            return new RectangleF(x, y, w, h);
+        }
+
+        internal static float ComputeHeaderLogoBadgeRadius(float dpiScale)
+        {
+            return 14f * NormalizeScale(dpiScale);
+        }
+
+        internal static RectangleF ComputeHeaderLogoRect(float dpiScale, int headerWidth, int logoWidth, int logoHeight)
+        {
+            float s = NormalizeScale(dpiScale);
+            RectangleF badge = ComputeHeaderLogoBadgeRect(s, headerWidth);
+            float padX = 8f * s;
+            float padY = 6f * s;
+            float innerW = Math.Max(0f, badge.Width - padX * 2f);
+            float innerH = Math.Max(0f, badge.Height - padY * 2f);
+            if (innerW <= 0f || innerH <= 0f)
+                return new RectangleF(badge.X, badge.Y, 0f, 0f);
+
+            int srcW = logoWidth > 0 ? logoWidth : DefaultLogoWidth;
+            int srcH = logoHeight > 0 ? logoHeight : DefaultLogoHeight;
+            float fit = Math.Min(innerW / srcW, innerH / srcH);
+            float drawW = srcW * fit;
+            float drawH = srcH * fit;
+            return new RectangleF(
+                badge.X + (badge.Width - drawW) / 2f,
+                badge.Y + (badge.Height - drawH) / 2f,
+                drawW,
+                drawH);
+        }
+
+        internal static RectangleF ComputeFpsCardStarRect(float dpiScale, int fpsCardWidth)
+        {
+            float s = NormalizeScale(dpiScale);
+            float size = 34f * s;
+            return new RectangleF(fpsCardWidth - 144f * s, 14f * s, size, size);
+        }
+
+        internal static RectangleF ComputeEngineCardStarRect(float dpiScale, int engineCardWidth)
+        {
+            float s = NormalizeScale(dpiScale);
+            float size = 24f * s;
+            return new RectangleF(engineCardWidth - 36f * s, 8f * s, size, size);
+        }
+
+        internal static float ComputeHeroClipRadius(float dpiScale)
+        {
+            return 16f * NormalizeScale(dpiScale);
+        }
+
+        internal static RectangleF ComputeHeroVignetteRect(float dpiScale, int heroWidth, int heroHeight)
+        {
+            float s = NormalizeScale(dpiScale);
+            float w = Math.Max(0f, (float)heroWidth);
+            float h = Math.Min(Math.Max(0f, (float)heroHeight), 40f * s);
+            return new RectangleF(0f, Math.Max(0f, heroHeight - h), w, h);
+        }
+
+        internal static RectangleF ComputeHeroStatusPillRect(float dpiScale, int heroWidth, float pillTextWidth)
+        {
+            float s = NormalizeScale(dpiScale);
+            float margin = 8f * s;
+            float height = 22f * s;
+            float maxWidth = Math.Max(0f, heroWidth - margin * 2f);
+            float desiredWidth = Math.Max(0f, pillTextWidth) + 24f * s;
+            float width = Math.Min(maxWidth, desiredWidth);
+            return new RectangleF(margin, margin, width, height);
+        }
+
+        internal static float ComputeHeroStatusPillRadius(float dpiScale)
+        {
+            return 11f * NormalizeScale(dpiScale);
+        }
+
+        internal static RectangleF ComputeHeroStatusDotRect(float dpiScale, RectangleF pillRect)
+        {
+            float s = NormalizeScale(dpiScale);
+            float dotSize = 8f * s;
+            float dotX = pillRect.X + 7f * s;
+            float dotY = pillRect.Y + (pillRect.Height - dotSize) / 2f;
+            return new RectangleF(dotX, dotY, dotSize, dotSize);
+        }
+
+        internal static RectangleF ComputeHeroStatusTextRect(float dpiScale, RectangleF pillRect)
+        {
+            float s = NormalizeScale(dpiScale);
+            float textX = pillRect.X + 18f * s;
+            float textW = Math.Max(0f, pillRect.Width - 22f * s);
+            return new RectangleF(textX, pillRect.Y, textW, pillRect.Height);
+        }
+
+        internal static float ComputeWindowOutlineRadius(float dpiScale)
+        {
+            return 26f * NormalizeScale(dpiScale);
+        }
+
+        internal static Point ComputeFpsUnitLocation(float dpiScale, bool unlimitedFps, int digitCount)
+        {
+            float s = NormalizeScale(dpiScale);
+            int x96 = unlimitedFps ? 62 : (digitCount >= 3 ? 110 : 84);
+            int y96 = 60;
+            return new Point((int)Math.Round(x96 * s), (int)Math.Round(y96 * s));
         }
     }
 }

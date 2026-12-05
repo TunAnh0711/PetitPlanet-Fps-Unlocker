@@ -250,3 +250,45 @@ sha256      → f939adf549ade8c8932fec3c76a5906e4c5140b87dc43a3166a1b252f569541e
 ```
 
 **Còn lại (chưa xử lý):** trang trí vẽ tay không scale theo DPI; không có test UI; `OverlayCorner` là key chết (giữ để tương thích); `dist/PetitPlanetFpsUnlocker.exe` giờ đã là bản build mới trùng nội dung với `_Unified.exe` — có thể xoá một trong hai nếu muốn.
+
+---
+
+# Phiên 3 — Xử lý dứt điểm các mục tồn đọng & logo header mới (v1.3.2)
+
+Ngày **06/12/2026**. Xử lý trọn bộ các mục tồn đọng từ cuối §19 (giao diện DPI cao, kiểm thử UI/Win32, dọn key thừa, thống nhất một `.exe` duy nhất) và cập nhật logo header mới trước khi phát hành `v1.3.2`.
+
+## 20. Hoàn thiện giao diện, logo header mới & tỉ lệ DPI cao (R1)
+
+- **Thay logo header mới (`584×224`)**: cắt gọn wordmark `PETIT PLANET` kèm mầm xanh, tách nền trắng sang kênh trong suốt vào `src/Assets/logo_petit.png`, vẽ khung pill kem `CozyTheme.CardWhite` (`HeaderLogoBadge`) phía sau logo trên nền tối header, dịch tiêu đề sang `x=144` (`_lblBrandTitle`) / `x=146` (`_lblBrandSub`).
+
+- **Bọc `_numFps` trong `CozyField`** (`src/MainForm.cs`): đặt `CozyField.Host(_numFps, 90, 36, leftW - 104, 45)` với `BackColor = CozyTheme.PastelSage` để bo góc ngoài trùng màu thẻ FPS, bỏ hẳn viền vuông `FixedSingle`, không đè lên sao bạc hà và chữ FPS lớn.
+- **Scale toàn bộ trang trí vẽ tay theo DPI**:
+  - Thêm lớp tính toán thuần `MainFormDecorLayout` (`src/MainForm.cs`) gọi trực tiếp từ `OnRailPaint`, `OnHeaderPaint`, `OnFpsCardDecorPaint`, `OnEngineCardDecorPaint`, `OnHeroArtPaint`, `OnPaint` và `UpdateBigFpsDisplay` (đồng bộ khi `OnLoad` / `OnDpiChanged`).
+  - Thêm `CozyToggleCardLayout` (`src/CozyControls.cs`) cho inset nút gạt, badge icon và vùng tiêu đề/mô tả; sửa `CozyCard.OnPaint` gọi `base.OnPaint(e)` để event `Paint` của thẻ được thực thi, đồng bộ vị trí toggle theo DPI và giải phóng `StringFormat`.
+
+## 21. Mở rộng bộ test offline lên 73/73 (R2)
+
+- Cập nhật `scripts/test.ps1` nạp thêm `System.Drawing.dll`, `System.Windows.Forms.dll`, tài nguyên nhúng và các file UI để chạy kiểm thử WinForms/DPI hoàn toàn offline, không chặn modal.
+- Cập nhật `[Unified 09]` khớp hành vi bỏ ghi & bỏ qua `OverlayCorner`, đồng thời bổ sung **6 test mới (`R2-01..R2-06`)**:
+  1. `R2-01`: `SettingsForm` — nạp config, loại trừ lẫn nhau `Fullscreen` vs `Borderless`/`CustomRes`, lưu, `LanguageChanged`, `Hotkeys.IsConflict` và `Dispose()`.
+  2. `R2-02`: `CozyDropdown` — `SetItems`, clamp `SelectedIndex`, `SelectedText`, `SelectedIndexChanged`, `DrawToBitmap` và `Dispose()`.
+  3. `R2-03`: Win32 `RegisterHotKey`/`UnregisterHotKey`, dispatch `WM_HOTKEY` và vòng đời phím tắt trên `MainForm` (luôn huỷ đăng ký trong `finally`).
+  4. `R2-04`: `AppConfig.Save` không ghi `OverlayCorner`; `AppConfig.Load` đọc file cũ có `OverlayCorner=2` với `warning == null` và giữ nguyên mọi key hợp lệ.
+  5. `R2-05`: `MainFormDecorLayout` & `CozyToggleCardLayout` scale đơn điệu, không chồng lấn/tràn biên ở `100%` (`1.0f`), `125%` (`1.25f`), `150%` (`1.5f`).
+  6. `R2-06`: xác minh `_numFps` nằm trong `CozyField` (không còn `FixedSingle`) và `FpsOverlayForm.RenderHudBitmap()` dựng ảnh đúng theo tỉ lệ DPI.
+
+## 22. Dọn `OverlayCorner`, thống nhất 1 `.exe` & nâng lên v1.3.2 (R3–R4)
+
+- **`OverlayCorner`**: xoá property, default, `ClampOverlayCorner` và dòng ghi trong `SerializeToIni` (`src/AppConfig.cs`), xoá `OverlayCorner = 0` trong `src/Program.cs`; `ParseLines` giữ `case "OverlayCorner": validKeyCount++; break;` để tương thích ngược không cảnh báo.
+- **Một tệp `.exe` duy nhất**: xoá `dist/PetitPlanetFpsUnlocker_Unified.exe` và `.sha256`; cập nhật `.github/workflows/build.yml`, `.github/RELEASE_BODY.md` và `README*.md` dùng duy nhất `PetitPlanetFpsUnlocker.exe` (`scripts/build.ps1` vốn đã xuất đúng tên này).
+- **Phiên bản `1.3.2`**: cập nhật `src/AssemblyInfo.cs` (`1.3.2.0` / `1.3.2`), `src/app.manifest` (`1.3.2.0`), `src/DiagLogger.cs` (`ToolVersion = "1.3.2"`), `CHANGELOG.md`, `WORKLOG.md`, `README*.md` và render lại 4 ảnh chụp trong `docs/`.
+
+## 23. Kết quả kiểm chứng (v1.3.2)
+
+```
+build.ps1   → 0 warning, 0 error (bản sản xuất kèm UAC manifest 1.3.2.0)
+--shot docs → exit 0 (4 ảnh: menu_main, menu_settings, menu_language, overlay_fps)
+test.ps1    → 73 passed, 0 failed (+6: R2-01..R2-06)
+exe         → 810.496 B (~792 KB, dist/PetitPlanetFpsUnlocker.exe duy nhất)
+sha256      → 7cc58e01bb2b57f82d5f0a654cf98ec6b3ed5b7fd8f34177eb9fc6f704554dd
+```

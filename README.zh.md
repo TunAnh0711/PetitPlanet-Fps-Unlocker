@@ -33,14 +33,14 @@
 ## 安装
 
 - **Windows 10/11 64 位**、管理员权限、.NET Framework 4.8（系统自带）——单个 `.exe`。
-- 从 **Releases** 下载 `PetitPlanetFpsUnlocker_Unified.exe` + `.sha256`，校验哈希后运行：
+- 从 **Releases** 下载 `PetitPlanetFpsUnlocker.exe` + `.sha256`，校验哈希后运行：
 
 ```powershell
-(Get-FileHash .\PetitPlanetFpsUnlocker_Unified.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-Get-Content .\PetitPlanetFpsUnlocker_Unified.exe.sha256
+(Get-FileHash .\PetitPlanetFpsUnlocker.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+Get-Content .\PetitPlanetFpsUnlocker.exe.sha256
 ```
 
-- 自行编译：`powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1`，无需 Visual Studio。离线测试：`.\scripts\test.ps1`（67/67）。
+- 自行编译：`powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1`，无需 Visual Studio。离线测试：`.\scripts\test.ps1`（73/73）。
 
 ## 使用
 
