@@ -4,6 +4,18 @@
 
 > Ghi chú: các mục từ `1.1.0` trở đi được ghi bằng tiếng Việt (ngôn ngữ chính của bản fork này); các mục `1.0.1` / `1.0.0` giữ nguyên tiếng Trung như bản gốc.
 
+## [1.3.0] - 2026-12-05
+
+Bản phát hành làm lại tài liệu, không đổi logic engine.
+
+### Thay đổi (Changed)
+- **Phiên bản nâng lên 1.3.0**; thuộc tính file `AssemblyCompany` ghi công **TunAnh0711**.
+- **README gọn hơn ~60%** (vi/en/zh): bỏ phần giải thích dài dòng, giữ bảng tính năng, bảo mật, cài đặt, FAQ.
+- **Ảnh chụp mới** trong `docs/`: render lại từ bản build thật (thay ảnh cũ của 1.1.1).
+
+### Sửa lỗi (Fixed)
+- **Tích luỹ font khi đổi ngôn ngữ**: các nhãn dùng bộ đệm dùng chung theo (ngôn ngữ, cỡ chữ) thay vì tạo một bộ `Font` mới mỗi lần chuyển — chuyển Vi↔En không cấp phát lại, giải phóng khi đóng form.
+
 ## [1.1.1] - 2026-12-05
 
 Bản vá hoàn thiện phần giao diện còn dang dở của 1.1.0: phím tắt toàn cục, ô nhập bo tròn, menu tray đầy đủ và vài lỗi hiển thị.
